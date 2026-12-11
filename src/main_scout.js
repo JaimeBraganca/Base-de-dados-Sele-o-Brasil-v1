@@ -70,6 +70,21 @@ function nivelClass(n) {
   return 'nivel-default'
 }
 
+function askConfirm(msg, okLabel) {
+  return new Promise(resolve => {
+    const d = document.createElement('div')
+    d.className = 'cf-backdrop'
+    d.innerHTML = '<div class="cf-box"><div class="cf-msg"></div><div class="cf-actions"><button class="btn-icon cf-no" style="width:auto;padding:0 14px">Cancelar</button><button class="btn-add cf-yes"><span></span></button></div></div>'
+    d.querySelector('.cf-msg').textContent = msg
+    d.querySelector('.cf-yes span').textContent = okLabel || 'Confirmar'
+    const end = v => { d.remove(); resolve(v) }
+    d.querySelector('.cf-no').onclick = () => end(false)
+    d.querySelector('.cf-yes').onclick = () => end(true)
+    d.onclick = e => { if (e.target === d) end(false) }
+    document.body.appendChild(d)
+  })
+}
+
 function normClube(n) {
   return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 }
@@ -979,7 +994,7 @@ async function savePlayer() {
   } else {
     const { data: sameName } = await supabase.from(activeTable).select('id,nome,ano,clube').ilike('nome', nome.replace(/[%_]/g, ''))
     const dup = findDuplicate({ nome, ano: data.ano }, sameName || [])
-    if (dup && !confirm('J\u00e1 existe "' + dup.nome + '"' + (dup.clube ? ' (' + dup.clube + ')' : '') + (dup.ano ? ', ' + dup.ano : '') + ' nesta base de dados.\n\nAdicionar mesmo assim?')) {
+    if (dup && !(await askConfirm('J\u00e1 existe "' + dup.nome + '"' + (dup.clube ? ' (' + dup.clube + ')' : '') + (dup.ano ? ', ' + dup.ano : '') + ' nesta base de dados.\n\nAdicionar mesmo assim?', 'Adicionar'))) {
       btn.disabled = false
       btn.textContent = 'Adicionar jogador'
       return
@@ -1006,7 +1021,7 @@ async function savePlayer() {
 }
 
 async function deletePlayer(player) {
-  if (!confirm(`Tens a certeza que queres eliminar "${player.nome}"?`)) return
+  if (!(await askConfirm(`Tens a certeza que queres eliminar "${player.nome}"?`, 'Eliminar'))) return
   const { error } = await supabase.from(player._sourceTable || DATABASES.find(d => d.id === state.activeDb)?.table || 'players').delete().eq('id', player.id)
   if (error) { showToast('Erro ao eliminar.', 'error'); return }
   showToast('Jogador eliminado.', 'success')
@@ -1306,7 +1321,7 @@ async function openPedidoPanel(pedido) {
     document.getElementById('ped-edit-btn').addEventListener('click', () => openPedidoForm(pedido))
 
     document.getElementById('ped-delete').addEventListener('click', async () => {
-      if (!confirm('Eliminar este pedido?')) return
+      if (!(await askConfirm('Eliminar este pedido?', 'Eliminar'))) return
       await supabase.from('club_requests').delete().eq('id', pedido.id)
       showToast('Pedido eliminado.', 'success')
       closeAll()
