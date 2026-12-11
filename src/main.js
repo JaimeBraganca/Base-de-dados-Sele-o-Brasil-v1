@@ -17,6 +17,8 @@ const BRASILEIRAO_LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJgAAAC0
 const PEDIDOS_DB = { id: 'pedidos', label: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" width=\"14\" height=\"14\" style=\"vertical-align:middle\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z\"/></svg> Pedidos', table: 'club_requests', isPedidos: true }
 
 import { supabase } from './supabase.js'
+import { renderImportPage } from './importar.js'
+import { findDuplicate } from './importer-core.js'
 
 const POSICOES = ['Guarda-Redes','Defesa Central','Lateral Dir.','Lateral Esq.','M\u00e9dio Defensivo','M\u00e9dio-Centro','M\u00e9dio Ofensivo','Extremo Dir.','Extremo Esq.','Ponta de Lan\u00e7a']
 const NIVEIS = ['A+','A','A/B','B+','B','B-','B/C']
@@ -301,7 +303,7 @@ function applyFilters() {
 
 function parseValor(str) {
   if (!str) return null
-  const s = str.toString().replace(/[â‚¬$\s]/g, '').toUpperCase()
+  const s = str.toString().replace(/[\u20ac$\s]/g, '').toUpperCase()
   const num = parseFloat(s)
   if (isNaN(num)) return null
   if (s.endsWith('M')) return num * 1000000
@@ -318,7 +320,7 @@ function formatValor(n) {
 
 
 
-// â”€â”€ PUSH NOTIFICATIONS â”€â”€
+// \u2500\u2500 PUSH NOTIFICATIONS \u2500\u2500
 const VAPID_PUBLIC_KEY = 'BHD3hxSGuk_QZKxRDBCvX97lpa09H4MoDqn9LuoX3Q1Zv3_QnhlhCjM2M4fKoek8jE1kvkoLDEhl1RlGH-q5hlo'
 
 function urlBase64ToUint8Array(base64String) {
@@ -498,7 +500,7 @@ function renderApp() {
           <span class="topbar-title">Base de Dados</span>
         </div>
         <div class="topbar-right">
-          ${(state.role === 'admin' || state.role === 'moderator') ? `<button class="btn-add" id="btn-add">${icon('plus')}<span>Novo Jogador</span></button>` : ''}
+          ${(state.role === 'admin' || state.role === 'moderator') ? `<button class="btn-icon" id="btn-import" title="Importar jogadores" style="width:auto;padding:0 12px;font-size:13px;font-weight:600">Importar</button><button class="btn-add" id="btn-add">${icon('plus')}<span>Novo Jogador</span></button>` : ''}
           <button class="btn-icon" id="btn-logout" title="Sair">${icon('logout')}</button>
         </div>
       </div>
@@ -639,6 +641,7 @@ function bindAppEvents() {
     updateList()
   })
   const btnAdd = document.getElementById('btn-add'); if (btnAdd) btnAdd.addEventListener('click', () => openForm(null))
+  const btnImp = document.getElementById('btn-import'); if (btnImp) btnImp.addEventListener('click', () => { location.href = '/importar' })
   // Pedidos button in filters-bar
   const btnPedidosFil = document.getElementById('btn-pedidos-filters')
   if (btnPedidosFil) {
@@ -962,6 +965,13 @@ async function savePlayer() {
   if (state.editingPlayer) {
     result = await supabase.from(activeTable).update(cleanData).eq('id', state.editingPlayer.id)
   } else {
+    const { data: sameName } = await supabase.from(activeTable).select('id,nome,ano,clube').ilike('nome', nome.replace(/[%_]/g, ''))
+    const dup = findDuplicate({ nome, ano: data.ano }, sameName || [])
+    if (dup && !confirm('J\u00e1 existe "' + dup.nome + '"' + (dup.clube ? ' (' + dup.clube + ')' : '') + (dup.ano ? ', ' + dup.ano : '') + ' nesta base de dados.\n\nAdicionar mesmo assim?')) {
+      btn.disabled = false
+      btn.textContent = 'Adicionar jogador'
+      return
+    }
     cleanData.data_insercao = new Date().toISOString().split('T')[0]
     result = await supabase.from(activeTable).insert(cleanData)
   }
@@ -1404,7 +1414,7 @@ function openPedidoForm(pedido) {
     const paisInput = document.getElementById('pf-form-pais')
     if (existingPais && paisInput && !paisInput.value.trim()) {
       paisInput.value = existingPais
-      changed.push('paÃ­s')
+      changed.push('pa\u00eds')
     }
     if (changed.length) showToast(clube + ': ' + changed.join(' e ') + ' preenchido automaticamente', 'success')
   })
@@ -1428,7 +1438,7 @@ function openPedidoForm(pedido) {
     reader.readAsDataURL(file)
   })
 
-  // SAVE â€” single listener, disabled guard
+  // SAVE \u2014 single listener, disabled guard
   document.getElementById('pf-form-save').addEventListener('click', async () => {
     const btn = document.getElementById('pf-form-save')
     if (btn.disabled) return
@@ -1493,7 +1503,7 @@ function openPedidoForm(pedido) {
     document.getElementById('overlay').classList.remove('show')
     if (!isEdit) {
       const clubeNome = document.getElementById('pf-form-clube')?.value?.trim() || 'Novo clube'
-      sendPushToOthers('Novo Pedido â€” Scout AIS', state.userName + ' adicionou um pedido: ' + clubeNome)
+      sendPushToOthers('Novo Pedido \u2014 Scout AIS', state.userName + ' adicionou um pedido: ' + clubeNome)
     }
     await loadPedidos()
   })
@@ -1676,7 +1686,9 @@ async function init() {
       navigator.serviceWorker.register('/sw.js').then(() => registerPush()).catch(e => console.log('SW:', e))
     }
   }
-  if (location.pathname === '/pedidos') {
+  if (location.pathname === '/importar' && (state.role === 'admin' || state.role === 'moderator')) {
+    renderImportPage({ supabase, showToast, goHome: () => { location.href = '/' }, defaultDb: 'mercado' })
+  } else if (location.pathname === '/pedidos') {
     renderPedidosPage()
   } else {
     renderApp()
