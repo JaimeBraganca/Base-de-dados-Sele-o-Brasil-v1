@@ -17,8 +17,6 @@ const BRASILEIRAO_LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJgAAAC0
 const PEDIDOS_DB = { id: 'pedidos', label: '<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" width=\"14\" height=\"14\" style=\"vertical-align:middle\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z\"/></svg> Pedidos', table: 'club_requests', isPedidos: true }
 
 import { supabase } from './supabase.js'
-import { renderImportPage } from './importar.js'
-import { findDuplicate } from './importer-core.js'
 
 const POSICOES = ['Guarda-Redes','Defesa Central','Lateral Dir.','Lateral Esq.','M\u00e9dio Defensivo','M\u00e9dio-Centro','M\u00e9dio Ofensivo','Extremo Dir.','Extremo Esq.','Ponta de Lan\u00e7a']
 const NIVEIS = ['A+','A','A/B','B+','B','B-','B/C']
@@ -68,33 +66,6 @@ function nivelClass(n) {
   if (m === 'B/C') return 'nivel-BC'
   if (m === 'B') return 'nivel-B'
   return 'nivel-default'
-}
-
-function askConfirm(msg, okLabel) {
-  return new Promise(resolve => {
-    const d = document.createElement('div')
-    d.className = 'cf-backdrop'
-    d.innerHTML = '<div class="cf-box"><div class="cf-msg"></div><div class="cf-actions"><button class="btn-icon cf-no" style="width:auto;padding:0 14px">Cancelar</button><button class="btn-add cf-yes"><span></span></button></div></div>'
-    d.querySelector('.cf-msg').textContent = msg
-    d.querySelector('.cf-yes span').textContent = okLabel || 'Confirmar'
-    const end = v => { d.remove(); resolve(v) }
-    d.querySelector('.cf-no').onclick = () => end(false)
-    d.querySelector('.cf-yes').onclick = () => end(true)
-    d.onclick = e => { if (e.target === d) end(false) }
-    document.body.appendChild(d)
-  })
-}
-
-function normClube(n) {
-  return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-}
-function lookupClube(map, name) {
-  const k = normClube(name)
-  if (!k) return null
-  if (map[k]) return map[k]
-  // aceita variacoes como "SL Benfica" / "Benfica" / "Benfica FC"
-  const hit = Object.keys(map).find(m => m === k || m.split(' ').join('') === k.split(' ').join('') || ((m.length > 4 && k.length > 4) && (m.startsWith(k + ' ') || k.startsWith(m + ' ') || m.endsWith(' ' + k) || k.endsWith(' ' + m))))
-  return hit ? map[hit] : null
 }
 
 function showToast(msg, type = '') {
@@ -527,7 +498,7 @@ function renderApp() {
           <span class="topbar-title">Base de Dados</span>
         </div>
         <div class="topbar-right">
-          ${(state.role === 'admin' || state.role === 'moderator') ? `<button class="btn-icon" id="btn-import" title="Importar jogadores" style="width:auto;padding:0 12px;font-size:13px;font-weight:600">Importar</button><button class="btn-add" id="btn-add">${icon('plus')}<span>Novo Jogador</span></button>` : ''}
+          ${(state.role === 'admin' || state.role === 'moderator') ? `<button class="btn-add" id="btn-add">${icon('plus')}<span>Novo Jogador</span></button>` : ''}
           <button class="btn-icon" id="btn-logout" title="Sair">${icon('logout')}</button>
         </div>
       </div>
@@ -668,7 +639,6 @@ function bindAppEvents() {
     updateList()
   })
   const btnAdd = document.getElementById('btn-add'); if (btnAdd) btnAdd.addEventListener('click', () => openForm(null))
-  const btnImp = document.getElementById('btn-import'); if (btnImp) btnImp.addEventListener('click', () => { location.href = '/importar' })
   // Pedidos button in filters-bar
   const btnPedidosFil = document.getElementById('btn-pedidos-filters')
   if (btnPedidosFil) {
@@ -992,13 +962,6 @@ async function savePlayer() {
   if (state.editingPlayer) {
     result = await supabase.from(activeTable).update(cleanData).eq('id', state.editingPlayer.id)
   } else {
-    const { data: sameName } = await supabase.from(activeTable).select('id,nome,ano,clube').ilike('nome', nome.replace(/[%_]/g, ''))
-    const dup = findDuplicate({ nome, ano: data.ano }, sameName || [])
-    if (dup && !(await askConfirm('J\u00e1 existe "' + dup.nome + '"' + (dup.clube ? ' (' + dup.clube + ')' : '') + (dup.ano ? ', ' + dup.ano : '') + ' nesta base de dados.\n\nAdicionar mesmo assim?', 'Adicionar'))) {
-      btn.disabled = false
-      btn.textContent = 'Adicionar jogador'
-      return
-    }
     cleanData.data_insercao = new Date().toISOString().split('T')[0]
     result = await supabase.from(activeTable).insert(cleanData)
   }
@@ -1021,7 +984,7 @@ async function savePlayer() {
 }
 
 async function deletePlayer(player) {
-  if (!(await askConfirm(`Tens a certeza que queres eliminar "${player.nome}"?`, 'Eliminar'))) return
+  if (!confirm(`Tens a certeza que queres eliminar "${player.nome}"?`)) return
   const { error } = await supabase.from(player._sourceTable || DATABASES.find(d => d.id === state.activeDb)?.table || 'players').delete().eq('id', player.id)
   if (error) { showToast('Erro ao eliminar.', 'error'); return }
   showToast('Jogador eliminado.', 'success')
@@ -1063,8 +1026,8 @@ async function loadPedidos() {
   state.clubLogoMap = {}
   state.clubPaisMap = {}
   ;(data || []).forEach(p => {
-    if (p.clube && p.logo_url) state.clubLogoMap[normClube(p.clube)] = p.logo_url
-    if (p.clube && p.pais) state.clubPaisMap[normClube(p.clube)] = p.pais
+    if (p.clube && p.logo_url) state.clubLogoMap[p.clube] = p.logo_url
+    if (p.clube && p.pais) state.clubPaisMap[p.clube] = p.pais
   })
   applyPedidoFilters()
 }
@@ -1226,6 +1189,10 @@ async function openPedidoPanel(pedido) {
           <div class="info-row"><span class="info-label">Data limite</span><span class="info-val">${dataLimite || '\u2014'}</span></div>
         </div>
       </div>
+      ${pedido.notas ? `<div class="panel-section">
+        <div class="panel-section-title">Notas adicionais</div>
+        <div class="notas-box" style="white-space:pre-wrap;">${String(pedido.notas).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+      </div>` : ''}
       <div class="panel-section">
         <div class="panel-section-title">Sugerir Jogador</div>
         <div style="position:relative;margin-bottom:12px;">
@@ -1321,10 +1288,8 @@ async function openPedidoPanel(pedido) {
     document.getElementById('ped-edit-btn').addEventListener('click', () => openPedidoForm(pedido))
 
     document.getElementById('ped-delete').addEventListener('click', async () => {
-      if (!(await askConfirm('Eliminar este pedido?', 'Eliminar'))) return
-      const { data: del, error: delErr } = await supabase.from('club_requests').delete().eq('id', pedido.id).select()
-      if (delErr) { showToast('Erro ao eliminar: ' + delErr.message, 'error'); return }
-      if (!del || !del.length) { showToast('N\u00e3o foi poss\u00edvel eliminar (sem permiss\u00e3o).', 'error'); return }
+      if (!confirm('Eliminar este pedido?')) return
+      await supabase.from('club_requests').delete().eq('id', pedido.id)
       showToast('Pedido eliminado.', 'success')
       closeAll()
       loadPedidos()
@@ -1352,7 +1317,7 @@ function openPedidoForm(pedido) {
     <div class="form-body">
       <div class="form-group">
         <label class="form-label">Clube</label>
-        <input class="form-input" id="pf-form-clube" list="pf-clubes-list" autocomplete="off" value="${p.clube || ''}" /><datalist id="pf-clubes-list">${[...new Set((state.pedidos || []).map(x => x.clube).filter(Boolean))].sort().map(c => `<option value="${String(c).replace(/"/g, '&quot;')}"></option>`).join('')}</datalist>
+        <input class="form-input" id="pf-form-clube" value="${p.clube || ''}" />
       </div>
       <div class="form-group">
         <label class="form-label">Pa\u00eds</label>
@@ -1390,6 +1355,10 @@ function openPedidoForm(pedido) {
         <input class="form-input" type="date" id="pf-form-data" value="${dataLimite}" />
       </div>
       <div class="form-group">
+        <label class="form-label">Notas adicionais</label>
+        <textarea class="form-textarea" id="pf-form-notas" rows="4" placeholder="Informa\u00e7\u00e3o extra sobre o pedido...">${String(p.notas || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</textarea>
+      </div>
+      <div class="form-group">
         <label class="form-label">Logo do Clube</label>
         <div style="display:flex;flex-direction:column;gap:8px;">
           ${p.logo_url
@@ -1419,11 +1388,11 @@ function openPedidoForm(pedido) {
   document.getElementById('pf-cancel').addEventListener('click', closeAll)
 
   // Auto-assign logo when clube name matches existing club
-  const autoClube = () => {
+  document.getElementById('pf-form-clube').addEventListener('blur', () => {
     const clube = document.getElementById('pf-form-clube').value.trim()
     if (!clube) return
-    const existingLogo = lookupClube(state.clubLogoMap || {}, clube)
-    const existingPais = lookupClube(state.clubPaisMap || {}, clube)
+    const existingLogo = (state.clubLogoMap || {})[clube]
+    const existingPais = (state.clubPaisMap || {})[clube]
     let changed = []
     // Auto-assign logo if not set
     const preview = document.getElementById('pf-logo-preview')
@@ -1446,12 +1415,7 @@ function openPedidoForm(pedido) {
       changed.push('pa\u00eds')
     }
     if (changed.length) showToast(clube + ': ' + changed.join(' e ') + ' preenchido automaticamente', 'success')
-  }
-  const clubeInput = document.getElementById('pf-form-clube')
-  let clubeTimer
-  clubeInput.addEventListener('blur', autoClube)
-  clubeInput.addEventListener('change', autoClube)
-  clubeInput.addEventListener('input', () => { clearTimeout(clubeTimer); clubeTimer = setTimeout(autoClube, 600) })
+  })
 
   // Logo file preview
   document.getElementById('pf-form-logo-file').addEventListener('change', e => {
@@ -1494,12 +1458,12 @@ function openPedidoForm(pedido) {
     }
     // Auto-assign from club logo/country map if not set
     const clubeName = document.getElementById('pf-form-clube').value.trim()
-    if (!logoUrl && clubeName && lookupClube(state.clubLogoMap || {}, clubeName)) {
-      logoUrl = lookupClube(state.clubLogoMap || {}, clubeName)
+    if (!logoUrl && clubeName && (state.clubLogoMap || {})[clubeName]) {
+      logoUrl = state.clubLogoMap[clubeName]
     }
     const paisInput2 = document.getElementById('pf-form-pais')
-    if (paisInput2 && !paisInput2.value.trim() && clubeName && lookupClube(state.clubPaisMap || {}, clubeName)) {
-      paisInput2.value = lookupClube(state.clubPaisMap || {}, clubeName)
+    if (paisInput2 && !paisInput2.value.trim() && clubeName && (state.clubPaisMap || {})[clubeName]) {
+      paisInput2.value = state.clubPaisMap[clubeName]
     }
 
     const raw = {
@@ -1515,6 +1479,9 @@ function openPedidoForm(pedido) {
       logo_url:            logoUrl,
     }
     const cleanData = Object.fromEntries(Object.entries(raw).filter(([_, v]) => v !== null))
+    const notasVal = document.getElementById('pf-form-notas').value.trim()
+    if (isEdit) cleanData.notas = notasVal || null
+    else if (notasVal) cleanData.notas = notasVal
 
     let error
     if (isEdit) {
@@ -1720,9 +1687,7 @@ async function init() {
       navigator.serviceWorker.register('/sw.js').then(() => registerPush()).catch(e => console.log('SW:', e))
     }
   }
-  if (location.pathname === '/importar' && (state.role === 'admin' || state.role === 'moderator')) {
-    renderImportPage({ supabase, showToast, goHome: () => { location.href = '/' }, defaultDb: 'mercado' })
-  } else if (location.pathname === '/pedidos') {
+  if (location.pathname === '/pedidos') {
     renderPedidosPage()
   } else {
     renderApp()
