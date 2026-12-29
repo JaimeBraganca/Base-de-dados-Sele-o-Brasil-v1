@@ -68,6 +68,31 @@ function nivelClass(n) {
   return 'nivel-default'
 }
 
+function normClube(n) {
+  return String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+}
+function lookupClube(map, name) {
+  const k = normClube(name)
+  if (!k) return null
+  if (map[k]) return map[k]
+  const kk = k.split(' ').join('')
+  const hit = Object.keys(map).find(m => m.split(' ').join('') === kk || ((m.length > 4 && k.length > 4) && (m.startsWith(k + ' ') || k.startsWith(m + ' ') || m.endsWith(' ' + k) || k.endsWith(' ' + m))))
+  return hit ? map[hit] : null
+}
+// Nomes de clubes ja usados em pedidos (lembrados neste browser, mesmo que o pedido seja apagado)
+function loadClubMemory() {
+  try { return JSON.parse(localStorage.getItem('club_memory_v1') || '{}') } catch (e) { return {} }
+}
+function saveClubMemory(mem) {
+  try { localStorage.setItem('club_memory_v1', JSON.stringify(mem)) } catch (e) {}
+}
+function setLastView(v) {
+  try { localStorage.setItem('last_view', v) } catch (e) {}
+}
+function getLastView() {
+  try { return localStorage.getItem('last_view') } catch (e) { return null }
+}
+
 function showToast(msg, type = '') {
   const t = document.getElementById('toast')
   t.textContent = msg
@@ -365,6 +390,7 @@ async function sendPushToOthers(title, body) {
 }
 
 function renderPedidosPage() {
+  setLastView('pedidos')
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-left">
@@ -428,6 +454,7 @@ function renderPedidosPage() {
 function bindPedidosPageEvents() {
   document.getElementById('btn-logout').addEventListener('click', async () => { resetState(); await supabase.auth.signOut() })
   document.getElementById('btn-bases-dados').addEventListener('click', () => {
+    setLastView('db')
     history.pushState({}, '', '/')
     renderApp()
     preloadAll()
@@ -448,7 +475,12 @@ function bindPedidosPageEvents() {
     document.getElementById('pf-posicao').value = ''
     document.getElementById('pf-clube').value = ''
     document.getElementById('pf-pais').value = ''
-    applyPedidoFilters()
+    // memoria dos clubes (inclui pedidos ja apagados)
+  const clubMem = loadClubMemory()
+  ;(data || []).forEach(p => { if (p.clube) clubMem[normClube(p.clube)] = { n: p.clube, p: p.pais || (clubMem[normClube(p.clube)] || {}).p || '' } })
+  saveClubMemory(clubMem)
+  Object.keys(clubMem).forEach(k => { if (clubMem[k].p && !state.clubPaisMap[k]) state.clubPaisMap[k] = clubMem[k].p })
+  applyPedidoFilters()
   })
   document.querySelectorAll('.pedido-sort-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1026,8 +1058,8 @@ async function loadPedidos() {
   state.clubLogoMap = {}
   state.clubPaisMap = {}
   ;(data || []).forEach(p => {
-    if (p.clube && p.logo_url) state.clubLogoMap[p.clube] = p.logo_url
-    if (p.clube && p.pais) state.clubPaisMap[p.clube] = p.pais
+    if (p.clube && p.logo_url) state.clubLogoMap[normClube(p.clube)] = p.logo_url
+    if (p.clube && p.pais) state.clubPaisMap[normClube(p.clube)] = p.pais
   })
   applyPedidoFilters()
 }
@@ -1068,7 +1100,8 @@ function renderPedidos() {
     return
   }
 
-  container.innerHTML = pedidos.map(p => {
+  const headRow = `<div class="pedido-list-head"><div>Clube</div><div class="plh-c">Posi\u00e7\u00e3o</div><div class="plh-c plh-hide-m">Transfer\u00eancia</div><div class="plh-r plh-hide-m">Sal\u00e1rio</div><div></div></div>`
+  container.innerHTML = headRow + pedidos.map(p => {
     const initClube = (p.clube || '?').substring(0, 2).toUpperCase()
     const logoHtml = p.logo_url
       ? `<img class="pedido-logo" src="${p.logo_url}" alt="${p.clube}" />`
@@ -1317,7 +1350,7 @@ function openPedidoForm(pedido) {
     <div class="form-body">
       <div class="form-group">
         <label class="form-label">Clube</label>
-        <input class="form-input" id="pf-form-clube" value="${p.clube || ''}" />
+        <input class="form-input" id="pf-form-clube" list="pf-clubes-list" autocomplete="off" value="${p.clube || ''}" /><datalist id="pf-clubes-list">${(() => { const names = {}; Object.values(loadClubMemory()).forEach(c => { names[normClube(c.n)] = c.n }); (state.pedidos || []).forEach(x => { if (x.clube) names[normClube(x.clube)] = x.clube }); return Object.values(names).sort((a, b) => a.localeCompare(b)).map(c => `<option value="${String(c).replace(/"/g, '&quot;')}"></option>`).join('') })()}</datalist>
       </div>
       <div class="form-group">
         <label class="form-label">Pa\u00eds</label>
@@ -1388,11 +1421,11 @@ function openPedidoForm(pedido) {
   document.getElementById('pf-cancel').addEventListener('click', closeAll)
 
   // Auto-assign logo when clube name matches existing club
-  document.getElementById('pf-form-clube').addEventListener('blur', () => {
+  const autoClube = () => {
     const clube = document.getElementById('pf-form-clube').value.trim()
     if (!clube) return
-    const existingLogo = (state.clubLogoMap || {})[clube]
-    const existingPais = (state.clubPaisMap || {})[clube]
+    const existingLogo = lookupClube(state.clubLogoMap || {}, clube)
+    const existingPais = lookupClube(state.clubPaisMap || {}, clube)
     let changed = []
     // Auto-assign logo if not set
     const preview = document.getElementById('pf-logo-preview')
@@ -1415,7 +1448,12 @@ function openPedidoForm(pedido) {
       changed.push('pa\u00eds')
     }
     if (changed.length) showToast(clube + ': ' + changed.join(' e ') + ' preenchido automaticamente', 'success')
-  })
+  }
+  const clubeInput = document.getElementById('pf-form-clube')
+  let clubeTimer
+  clubeInput.addEventListener('blur', autoClube)
+  clubeInput.addEventListener('change', autoClube)
+  clubeInput.addEventListener('input', () => { clearTimeout(clubeTimer); clubeTimer = setTimeout(autoClube, 600) })
 
   // Logo file preview
   document.getElementById('pf-form-logo-file').addEventListener('change', e => {
@@ -1458,12 +1496,12 @@ function openPedidoForm(pedido) {
     }
     // Auto-assign from club logo/country map if not set
     const clubeName = document.getElementById('pf-form-clube').value.trim()
-    if (!logoUrl && clubeName && (state.clubLogoMap || {})[clubeName]) {
-      logoUrl = state.clubLogoMap[clubeName]
+    if (!logoUrl && clubeName && lookupClube(state.clubLogoMap || {}, clubeName)) {
+      logoUrl = lookupClube(state.clubLogoMap || {}, clubeName)
     }
     const paisInput2 = document.getElementById('pf-form-pais')
-    if (paisInput2 && !paisInput2.value.trim() && clubeName && (state.clubPaisMap || {})[clubeName]) {
-      paisInput2.value = state.clubPaisMap[clubeName]
+    if (paisInput2 && !paisInput2.value.trim() && clubeName && lookupClube(state.clubPaisMap || {}, clubeName)) {
+      paisInput2.value = lookupClube(state.clubPaisMap || {}, clubeName)
     }
 
     const raw = {
@@ -1480,7 +1518,7 @@ function openPedidoForm(pedido) {
     }
     const cleanData = Object.fromEntries(Object.entries(raw).filter(([_, v]) => v !== null))
     const notasVal = document.getElementById('pf-form-notas').value.trim()
-    if (isEdit) cleanData.notas = notasVal || null
+    if (isEdit) { if (notasVal || p.notas) cleanData.notas = notasVal || null }
     else if (notasVal) cleanData.notas = notasVal
 
     let error
@@ -1599,6 +1637,7 @@ function sendLocalNotification(title, body) {
 }
 
 function resetState() {
+  setLastView('db')
   state.search = ''
   state.filterPos = ''
   state.filterNivel = ''
@@ -1686,6 +1725,9 @@ async function init() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').then(() => registerPush()).catch(e => console.log('SW:', e))
     }
+  }
+  if (location.pathname === '/' && !location.hash && getLastView() === 'pedidos') {
+    history.replaceState({ panel: false }, '', '/pedidos')
   }
   if (location.pathname === '/pedidos') {
     renderPedidosPage()
