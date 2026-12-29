@@ -475,12 +475,7 @@ function bindPedidosPageEvents() {
     document.getElementById('pf-posicao').value = ''
     document.getElementById('pf-clube').value = ''
     document.getElementById('pf-pais').value = ''
-    // memoria dos clubes (inclui pedidos ja apagados)
-  const clubMem = loadClubMemory()
-  ;(data || []).forEach(p => { if (p.clube) clubMem[normClube(p.clube)] = { n: p.clube, p: p.pais || (clubMem[normClube(p.clube)] || {}).p || '' } })
-  saveClubMemory(clubMem)
-  Object.keys(clubMem).forEach(k => { if (clubMem[k].p && !state.clubPaisMap[k]) state.clubPaisMap[k] = clubMem[k].p })
-  applyPedidoFilters()
+    applyPedidoFilters()
   })
   document.querySelectorAll('.pedido-sort-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1061,6 +1056,17 @@ async function loadPedidos() {
     if (p.clube && p.logo_url) state.clubLogoMap[normClube(p.clube)] = p.logo_url
     if (p.clube && p.pais) state.clubPaisMap[normClube(p.clube)] = p.pais
   })
+  if (!state.colabNames) {
+    try {
+      const { data: roles } = await supabase.from('user_roles').select('nome')
+      state.colabNames = (roles || []).map(r => r.nome).filter(Boolean)
+    } catch (e) { state.colabNames = [] }
+  }
+  // memoria dos clubes (inclui pedidos ja apagados)
+  const clubMem = loadClubMemory()
+  ;(data || []).forEach(p => { if (p.clube) clubMem[normClube(p.clube)] = { n: p.clube, p: p.pais || (clubMem[normClube(p.clube)] || {}).p || '' } })
+  saveClubMemory(clubMem)
+  Object.keys(clubMem).forEach(k => { if (clubMem[k].p && !state.clubPaisMap[k]) state.clubPaisMap[k] = clubMem[k].p })
   applyPedidoFilters()
 }
 
@@ -1381,7 +1387,7 @@ function openPedidoForm(pedido) {
       </div>
       <div class="form-group">
         <label class="form-label">Introduzido por</label>
-        <input class="form-input" id="pf-form-intro" value="${p.introduzido_por || ''}" />
+        <input class="form-input" id="pf-form-intro" list="pf-intro-list" autocomplete="off" value="${p.introduzido_por || (isEdit ? '' : (state.userName || ''))}" /><datalist id="pf-intro-list">${(() => { const n = {}; const add = v => { if (v && String(v).trim()) n[normClube(v)] = String(v).trim() }; (state.pedidos || []).forEach(x => { add(x.introduzido_por); (x.jogadores_sugeridos || []).forEach(j => add(j.sugerido_por)) }); (state.colabNames || []).forEach(add); add(state.userName); return Object.values(n).sort((a, b) => a.localeCompare(b)).map(v => `<option value="${v.replace(/"/g, '&quot;')}"></option>`).join('') })()}</datalist>
       </div>
       <div class="form-group">
         <label class="form-label">Data limite</label>
@@ -1637,6 +1643,7 @@ function sendLocalNotification(title, body) {
 }
 
 function resetState() {
+  state.sessionUid = null
   setLastView('db')
   state.search = ''
   state.filterPos = ''
@@ -1720,6 +1727,7 @@ async function init() {
     renderAuth(); return
   }
   await fetchRole()
+  state.sessionUid = state.user.id
   // Register service worker and push notifications for admin/moderator
   if (state.role === 'admin' || state.role === 'moderator') {
     if ('serviceWorker' in navigator) {
@@ -1771,6 +1779,9 @@ async function init() {
     state.user = session?.user || null
     if (!state.user) { resetState(); renderAuth() }
     else if (event === 'SIGNED_IN') {
+      // O Supabase volta a emitir SIGNED_IN ao regressar ao separador: nao mexer no ecra atual
+      if (state.sessionUid === session.user.id) return
+      state.sessionUid = session.user.id
       await fetchRole()
       renderApp()
       loadPlayers()
