@@ -360,10 +360,15 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 }
 
 /* Cabecalho das colunas dos pedidos */
-.pedido-list-head { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr 16px; padding: 7px 20px; background: #ffffff; border-bottom: 2px solid var(--border); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-2); }
+.pedido-list-head { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr 16px; padding: 7px 20px; background: #ffffff; border-bottom: 2px solid var(--border); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text-2); }
 .pedido-list-head .plh-c { text-align: center; }
 .pedido-list-head .plh-r { text-align: right; }
 @media (max-width: 480px) {
   .pedido-list-head { grid-template-columns: 2fr 1fr 16px; }
   .pedido-list-head .plh-hide-m { display: none; }
+}
+
+/* Transferencia a meio entre Posicao e Salario (cabecalho e linhas) */
+@media (min-width: 481px) {
+  .pedido-list-head > div:nth-child(3), .pedido-col-item:nth-child(2) { transform: translateX(calc(25% - 10px)); }
 }
