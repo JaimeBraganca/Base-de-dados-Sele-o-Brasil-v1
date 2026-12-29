@@ -1387,7 +1387,7 @@ function openPedidoForm(pedido) {
       </div>
       <div class="form-group">
         <label class="form-label">Introduzido por</label>
-        <input class="form-input" id="pf-form-intro" list="pf-intro-list" autocomplete="off" value="${p.introduzido_por || (isEdit ? '' : (state.userName || ''))}" /><datalist id="pf-intro-list">${(() => { const n = {}; const add = v => { if (v && String(v).trim()) n[normClube(v)] = String(v).trim() }; (state.pedidos || []).forEach(x => { add(x.introduzido_por); (x.jogadores_sugeridos || []).forEach(j => add(j.sugerido_por)) }); (state.colabNames || []).forEach(add); add(state.userName); return Object.values(n).sort((a, b) => a.localeCompare(b)).map(v => `<option value="${v.replace(/"/g, '&quot;')}"></option>`).join('') })()}</datalist>
+        <input class="form-input" id="pf-form-intro" list="pf-intro-list" autocomplete="off" value="${p.introduzido_por || (isEdit ? '' : (state.userName || ''))}" /><datalist id="pf-intro-list">${(() => { const n = {}; const add = v => { if (v && String(v).trim()) n[normClube(v)] = String(v).trim() }; (state.pedidos || []).forEach(x => { add(x.introduzido_por); (x.jogadores_sugeridos || []).forEach(j => add(j.sugerido_por)) }); ['Jaime Bragan\u00e7a', 'Mauro Alves', 'Eldon Maquemba', 'Chris Haleck', 'Gustav\u00e3o', 'Daniel Alves', 'Estefano Petraglia'].forEach(add); (state.colabNames || []).forEach(add); add(state.userName); return Object.values(n).sort((a, b) => a.localeCompare(b)).map(v => `<option value="${v.replace(/"/g, '&quot;')}"></option>`).join('') })()}</datalist>
       </div>
       <div class="form-group">
         <label class="form-label">Data limite</label>
