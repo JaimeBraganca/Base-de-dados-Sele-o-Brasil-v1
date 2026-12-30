@@ -360,7 +360,7 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 }
 
 /* Cabecalho das colunas dos pedidos */
-.pedido-list-head { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr 16px; padding: 7px 20px; background: #ffffff; border-bottom: 2px solid var(--border); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text-2); }
+.pedido-list-head { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr 16px; padding: 7px 20px; background: #ffffff; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text-2); }
 .pedido-list-head .plh-c { text-align: center; }
 .pedido-list-head .plh-r { text-align: right; }
 @media (max-width: 480px) {
@@ -377,3 +377,5 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 #pedidos-filters-bar, .pedidos-stats { position: static !important; }
 .pedidos-back-bar { position: sticky !important; top: 54px !important; z-index: 42; height: 40px; box-sizing: border-box; overflow: hidden; }
 .pedido-list-head { position: sticky; top: 94px; z-index: 41; background: #fafafb; font-size: 13px; font-weight: 500; color: var(--text-2); padding: 8px 20px; }
+
+.pedido-list-head { background: #ffffff; border-bottom: 1px solid var(--border); }
