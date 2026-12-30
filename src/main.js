@@ -389,6 +389,129 @@ async function sendPushToOthers(title, body) {
   }
 }
 
+// ===== FEED (experimental) =====
+function feedEsc(v) {
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function feedDayLabel(d) {
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0)
+  const d0 = new Date(d); d0.setHours(0, 0, 0, 0)
+  const diff = Math.round((t0 - d0) / 86400000)
+  if (diff <= 0) return 'Hoje'
+  if (diff === 1) return 'Ontem'
+  return d0.toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })
+}
+
+async function loadFeedItems() {
+  const since = new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0]
+  const items = []
+  try {
+    const { data } = await supabase.from('club_requests').select('*')
+    ;(data || []).forEach(p => {
+      const when = p.created_at || p.data_insercao || null
+      if (when && new Date(when) < new Date(since)) return
+      items.push({ kind: 'pedido', when: when ? new Date(when) : new Date(0), p })
+    })
+  } catch (e) { console.log('feed pedidos', e) }
+  await Promise.all(DATABASES.filter(d => d.table).map(async d => {
+    try {
+      const { data, error } = await supabase.from(d.table).select('*').gte('data_insercao', since).limit(100)
+      if (error) return
+      ;(data || []).forEach(p => items.push({ kind: 'jogador', when: new Date(p.data_insercao), p, src: d.label }))
+    } catch (e) { console.log('feed jogadores', d.table, e) }
+  }))
+  items.sort((a, b) => b.when - a.when)
+  return items
+}
+
+function feedCardHtml(it) {
+  const p = it.p
+  const time = it.when.getTime() > 0 ? it.when.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' }) : ''
+  if (it.kind === 'pedido') {
+    const ini = feedEsc((p.clube || '?').substring(0, 2).toUpperCase())
+    const logo = p.logo_url ? `<img class="feed-logo" src="${feedEsc(p.logo_url)}" alt="" />` : `<div class="feed-logo feed-ini">${ini}</div>`
+    const notas = p.notas ? (p.notas.length > 220 ? p.notas.substring(0, 220) + '\u2026' : p.notas) : ''
+    return `<article class="feed-card" data-kind="pedido">
+      <div class="feed-head">${logo}
+        <div class="feed-title"><div class="feed-name">${feedEsc(p.clube || '\u2014')}</div><div class="feed-sub">${feedEsc(p.pais || '')}</div></div>
+        <span class="feed-tag feed-tag-pedido">Pedido</span><span class="feed-time">${time}</span></div>
+      <div class="feed-row">${p.posicao ? `<span class="feed-pos">${feedEsc(p.posicao)}</span>` : ''}
+        ${p.valor_transferencia ? `<span class="feed-meta">Transfer\u00eancia ${feedEsc(p.valor_transferencia)}</span>` : ''}
+        ${p.salario ? `<span class="feed-meta">Sal\u00e1rio ${feedEsc(p.salario)}</span>` : ''}</div>
+      ${notas ? `<p class="feed-notes">${feedEsc(notas)}</p>` : ''}
+      <div class="feed-foot"><span class="feed-meta">${p.introduzido_por ? 'Introduzido por <strong>' + feedEsc(p.introduzido_por) + '</strong>' : ''}</span>
+        <button class="feed-btn" data-go="/pedidos">Ver pedidos</button></div>
+    </article>`
+  }
+  const av = p.foto ? `<img class="feed-logo feed-round" src="${feedEsc(p.foto)}" alt="" />` : `<div class="feed-logo feed-round feed-ini feed-ini-g">${feedEsc(initials(p.nome || '?'))}</div>`
+  return `<article class="feed-card" data-kind="jogador">
+      <div class="feed-head">${av}
+        <div class="feed-title"><div class="feed-name">${feedEsc(p.nome || '\u2014')}</div><div class="feed-sub">${feedEsc([p.ano, p.clube, it.src].filter(Boolean).join(' \u00b7 '))}</div></div>
+        <span class="feed-tag feed-tag-jogador">Jogador novo</span><span class="feed-time">${time}</span></div>
+      <div class="feed-row">${p.posicao ? `<span class="feed-pos">${feedEsc(p.posicao)}</span>` : ''}${p.nivel ? `<span class="feed-meta">N\u00edvel ${feedEsc(p.nivel)}</span>` : ''}</div>
+      <div class="feed-foot"><span class="feed-meta">${p.referenciador ? 'Referenciado por <strong>' + feedEsc(p.referenciador) + '</strong>' : ''}</span>
+        <button class="feed-btn" data-go="/#player=${feedEsc(p.id)}">Ver ficha</button></div>
+    </article>`
+}
+
+async function renderFeedPage() {
+  document.getElementById('app').innerHTML = `
+    <div class="topbar">
+      <div class="topbar-left">
+        <div class="topbar-logo"><img src="${LOGO}" style="width:30px;height:30px;object-fit:cover;" /></div>
+        <span class="topbar-title">Feed</span><span class="feed-exp">Experimental</span>
+      </div>
+      <div class="topbar-right">
+        <button class="btn-icon" id="btn-logout" title="Sair">${icon('logout')}</button>
+      </div>
+    </div>
+    <div class="tabs-bar feed-back-bar"><div class="tab-item" id="feed-back">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="15 18 9 12 15 6"/></svg>
+      Voltar \u00e0s Bases de Dados</div>
+      <div class="tab-item" id="feed-pedidos">Ir para Pedidos</div></div>
+    <div class="feed-wrap">
+      <div class="feed-chips" id="feed-chips">
+        <button class="feed-chip active" data-f="tudo">Tudo</button>
+        <button class="feed-chip" data-f="pedido">Pedidos</button>
+        <button class="feed-chip" data-f="jogador">Jogadores novos</button>
+      </div>
+      <div id="feed-list"><div class="feed-empty">A carregar\u2026</div></div>
+    </div>`
+  document.getElementById('btn-logout').addEventListener('click', async () => { resetState(); await supabase.auth.signOut() })
+  document.getElementById('feed-back').addEventListener('click', () => {
+    setLastView('db'); history.pushState({}, '', '/'); renderApp(); preloadAll(); loadPlayers()
+  })
+  document.getElementById('feed-pedidos').addEventListener('click', () => {
+    history.pushState({}, '', '/pedidos'); renderPedidosPage()
+  })
+  const items = await loadFeedItems()
+  let filter = 'tudo'
+  const draw = () => {
+    const list = document.getElementById('feed-list')
+    if (!list) return
+    const shown = items.filter(i => filter === 'tudo' || i.kind === filter)
+    if (!shown.length) { list.innerHTML = '<div class="feed-empty">Sem novidades nos \u00faltimos 30 dias.</div>'; return }
+    let html = '', last = ''
+    shown.forEach(i => {
+      const day = i.when.getTime() > 0 ? feedDayLabel(i.when) : 'Sem data'
+      if (day !== last) { html += `<div class="feed-day">${feedEsc(day)}</div>`; last = day }
+      html += feedCardHtml(i)
+    })
+    list.innerHTML = html
+    list.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
+      const to = b.dataset.go
+      if (to === '/pedidos') { history.pushState({}, '', '/pedidos'); renderPedidosPage() } else { location.href = to }
+    }))
+  }
+  document.querySelectorAll('#feed-chips .feed-chip').forEach(c => c.addEventListener('click', () => {
+    filter = c.dataset.f
+    document.querySelectorAll('#feed-chips .feed-chip').forEach(x => x.classList.toggle('active', x === c))
+    draw()
+  }))
+  draw()
+}
+
 function renderPedidosPage() {
   setLastView('pedidos')
   document.getElementById('app').innerHTML = `
@@ -1737,7 +1860,9 @@ async function init() {
   if (location.pathname === '/' && !location.hash && getLastView() === 'pedidos') {
     history.replaceState({ panel: false }, '', '/pedidos')
   }
-  if (location.pathname === '/pedidos') {
+  if (location.pathname === '/feed') {
+    renderFeedPage()
+  } else if (location.pathname === '/pedidos') {
     renderPedidosPage()
   } else {
     renderApp()
