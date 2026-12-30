@@ -409,3 +409,10 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 .feed-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
 .feed-btn { background: var(--surface); border: 1px solid var(--border-2); border-radius: var(--radius-sm); padding: 8px 14px; font-size: 13px; font-family: inherit; color: var(--text); cursor: pointer; min-height: 40px; }
 .feed-empty { text-align: center; color: var(--text-2); padding: 40px 0; font-size: 14px; }
+
+#feed-filters-bar { position: static; }
+
+.feed-card { cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s; }
+.feed-card:hover { border-color: var(--border-2); box-shadow: 0 2px 10px rgba(15,25,35,0.06); }
+.feed-open { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--accent); margin-left: auto; }
+.feed-open svg { width: 14px; height: 14px; }
