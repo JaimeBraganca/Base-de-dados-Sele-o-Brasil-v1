@@ -865,7 +865,7 @@ function renderApp() {
         </div>
       </div>
 
-      <div class="filters-bar">
+      <div class="filters-bar" id="pedidos-filters-bar">
         <div class="search-wrap">
           ${icon('search')}
           <input class="search-input" id="search" type="search" placeholder="Pesquisar jogador, clube, representante..." value="${state.search}" />
@@ -883,7 +883,7 @@ function renderApp() {
         </select>
         <button class="btn-clear-filters" id="btn-clear">Limpar</button>
       </div>
-      <div class="tabs-bar main-nav-bar">
+      <div class="tabs-bar pedidos-back-bar">
         <div class="tab-item" id="nav-feed">Feed</div>
         <div class="tab-item" id="nav-ped">Pedidos</div>
         <div class="tab-item active" id="nav-db">Base de Dados</div>
@@ -901,7 +901,7 @@ function renderApp() {
         }).join('')}
       </div>
 
-      <div class="stats-bar">
+      <div class="stats-bar pedidos-stats">
         <div class="stats-count" id="stats-count"><strong>${state.filtered.length}</strong> de ${state.players.length} jogadores</div>
         <div class="sort-controls">
           <select class="sort-select" id="sort-col">
