@@ -882,8 +882,11 @@ function renderApp() {
           <option value="">Ano</option>
         </select>
         <button class="btn-clear-filters" id="btn-clear">Limpar</button>
-        <button class="btn-pedidos-filters" id="btn-feed-filters">Feed</button>
-        <button class="btn-pedidos-filters" id="btn-pedidos-filters" data-db="pedidos" data-pedidos="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="14" height="14" style="vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Pedidos</button>
+      </div>
+      <div class="tabs-bar main-nav-bar">
+        <div class="tab-item" id="nav-feed">Feed</div>
+        <div class="tab-item" id="nav-ped">Pedidos</div>
+        <div class="tab-item active" id="nav-db">Base de Dados</div>
       </div>
       <div class="tabs-bar" id="tabs-bar">
         ${DATABASES.map(db => {
@@ -896,9 +899,6 @@ function renderApp() {
           if (db.id === 'fpf') logoHtml = `<img src="${FPF_LOGO}" alt="FPF" />`
           return `<div class="tab-item ${state.activeDb === db.id ? 'active' : ''}" data-db="${db.id}">${logoHtml}${db.label}</div>`
         }).join('')}
-        <div style="flex:1"></div>
-        <div class="tab-item tab-pedidos" id="tab-feed-nav">Feed</div>
-        <div class="tab-item tab-pedidos ${state.activeDb === 'pedidos' ? 'active-pedidos' : ''}" data-db="pedidos" data-pedidos="1"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" width=\"14\" height=\"14\" style=\"vertical-align:middle;margin-right:4px\"><rect x=\"4\" y=\"2\" width=\"13\" height=\"19\" rx=\"2\"/><line x1=\"8\" y1=\"8\" x2=\"14\" y2=\"8\"/><line x1=\"8\" y1=\"12\" x2=\"14\" y2=\"12\"/><line x1=\"8\" y1=\"16\" x2=\"12\" y2=\"16\"/><path d=\"M17 2l1.5 1.5L17 5l-1.5-1.5z\" fill=\"currentColor\"/></svg> Pedidos</div>
       </div>
 
       <div class="stats-bar">
@@ -1003,18 +1003,8 @@ function bindAppEvents() {
     updateList()
   })
   const btnAdd = document.getElementById('btn-add'); if (btnAdd) btnAdd.addEventListener('click', () => openForm(null))
-  // Pedidos button in filters-bar
-  const btnPedidosFil = document.getElementById('btn-pedidos-filters')
-  if (btnPedidosFil) {
-    btnPedidosFil.addEventListener('click', () => {
-      history.pushState({}, '', '/pedidos')
-      renderPedidosPage()
-    })
-  }
-  ;['btn-feed-filters', 'tab-feed-nav'].forEach(id => {
-    const el = document.getElementById(id)
-    if (el) el.addEventListener('click', () => { history.pushState({}, '', '/feed'); renderFeedPage() })
-  })
+  document.getElementById('nav-feed').addEventListener('click', () => { history.pushState({}, '', '/feed'); renderFeedPage() })
+  document.getElementById('nav-ped').addEventListener('click', () => { history.pushState({}, '', '/pedidos'); renderPedidosPage() })
   // Tab switching
   document.querySelectorAll('.tab-item[data-db]').forEach(tab => {
     tab.addEventListener('click', () => {
@@ -1025,7 +1015,7 @@ function bindAppEvents() {
       }
       if (state.activeDb === tab.dataset.db) return
       state.activeDb = tab.dataset.db
-      document.querySelectorAll('.tab-item').forEach(t => {
+      document.querySelectorAll('#tabs-bar .tab-item').forEach(t => {
         t.classList.toggle('active', t.dataset.db === state.activeDb && !t.dataset.pedidos)
         t.classList.toggle('active-pedidos', t.dataset.db === state.activeDb && !!t.dataset.pedidos)
       })
