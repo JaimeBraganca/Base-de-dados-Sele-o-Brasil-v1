@@ -436,3 +436,7 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 .feed-modal-row[disabled] { opacity: 0.6; cursor: default; }
 .feed-modal-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .feed-sm { width: 34px; height: 34px; }
+
+/* Barra de navegacao principal (Base de Dados): Feed | Pedidos | Base de Dados */
+.main-nav-bar { position: sticky; top: 114px; z-index: 39; height: 40px; box-sizing: border-box; overflow: hidden; }
+#tabs-bar { top: 154px; }
