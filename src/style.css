@@ -440,3 +440,5 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 /* Barra de navegacao principal (Base de Dados): Feed | Pedidos | Base de Dados */
 .main-nav-bar { position: sticky; top: 114px; z-index: 39; height: 40px; box-sizing: border-box; overflow: hidden; }
 #tabs-bar { top: 154px; }
+
+#tabs-bar { top: 94px; }
