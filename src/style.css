@@ -372,3 +372,8 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 @media (min-width: 481px) {
   .pedido-list-head > div:nth-child(3), .pedido-col-item:nth-child(2) { transform: translateX(calc(25% - 10px)); }
 }
+
+/* Pedidos: barra 'Voltar' e cabecalho das colunas ficam fixos ao fazer scroll */
+#pedidos-filters-bar, .pedidos-stats { position: static !important; }
+.pedidos-back-bar { position: sticky !important; top: 54px !important; z-index: 42; height: 40px; box-sizing: border-box; overflow: hidden; }
+.pedido-list-head { position: sticky; top: 94px; z-index: 41; background: #fafafb; font-size: 13px; font-weight: 500; color: var(--text-2); padding: 8px 20px; }
