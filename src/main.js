@@ -403,7 +403,7 @@ function renderPedidosPage() {
       </div>
     </div>
 
-    <div class="filters-bar">
+    <div class="filters-bar" id="pedidos-filters-bar">
       <div class="search-wrap">
         ${icon('search')}
         <input class="search-input" id="pedido-search" type="search" placeholder="Pesquisar por clube, pa\u00eds..." value="${state.pedidoSearch||''}" />
@@ -424,7 +424,7 @@ function renderPedidosPage() {
       </div>
     </div>
 
-    <div class="stats-bar">
+    <div class="stats-bar pedidos-stats">
       <div class="stats-count" id="stats-count"><strong>0</strong> de 0 Pedidos</div>
       <div class="sort-controls">
         <select class="sort-select" id="pedido-sort-col">
