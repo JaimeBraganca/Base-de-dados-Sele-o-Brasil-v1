@@ -576,7 +576,6 @@ async function renderFeedPage() {
   state.onFeedRefresh = null
   state.onFeedRedraw = null
   const isAdmin = state.role === 'admin' || state.role === 'moderator'
-  const navIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="14" height="14" style="vertical-align:middle;margin-right:4px"><rect x="4" y="2" width="13" height="19" rx="2"/><line x1="8" y1="8" x2="14" y2="8"/><line x1="8" y1="12" x2="14" y2="12"/></svg>'
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-left">
@@ -588,7 +587,7 @@ async function renderFeedPage() {
         <button class="btn-icon" id="btn-logout" title="Sair">${icon('logout')}</button>
       </div>
     </div>
-    <div class="filters-bar">
+    <div class="filters-bar" id="pedidos-filters-bar">
       <div class="search-wrap">
         ${icon('search')}
         <input class="search-input" id="feed-search" type="search" placeholder="Pesquisar jogador, clube, pa\u00eds..." />
@@ -596,25 +595,26 @@ async function renderFeedPage() {
       <select class="filter-select" id="feed-pos"><option value="">Posi\u00e7\u00e3o</option>${POSICOES.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
       <select class="filter-select" id="feed-clube"><option value="">Clube</option></select>
       <button class="btn-clear-filters" id="feed-clear">Limpar</button>
-      <button class="btn-pedidos-filters" id="feed-nav-db-m">Base de Dados</button>
-      <button class="btn-pedidos-filters" id="feed-nav-ped-m">${navIcon}Pedidos</button>
     </div>
-    <div class="tabs-bar" id="feed-tabs">
-      <div class="tab-item active" data-f="tudo">Tudo</div>
-      <div class="tab-item" data-f="pedido">S\u00f3 pedidos</div>
-      <div class="tab-item" data-f="jogador">S\u00f3 jogadores</div>
-      <div style="flex:1"></div>
+    <div class="tabs-bar pedidos-back-bar">
       <div class="tab-item" id="feed-nav-db">Base de Dados</div>
-      <div class="tab-item tab-pedidos" id="feed-nav-ped">${navIcon}Pedidos</div>
+      <div class="tab-item" id="feed-nav-ped">Pedidos</div>
     </div>
-    <div class="stats-bar">
+    <div class="stats-bar pedidos-stats">
       <div class="stats-count" id="feed-count"><strong>0</strong> de 0 itens</div>
       <div class="sort-controls">
         <select class="sort-select" id="feed-sort"><option value="data">Data</option><option value="nome">Nome / Clube</option></select>
         <button class="sort-dir-btn" id="feed-sort-dir">\u2191\u2193</button>
       </div>
     </div>
-    <div class="feed-wrap"><div id="feed-list"><div class="feed-empty">A carregar\u2026</div></div></div>
+    <div class="feed-wrap">
+      <div class="feed-chips" id="feed-chips">
+        <button class="feed-chip active" data-f="tudo">Tudo</button>
+        <button class="feed-chip" data-f="pedido">S\u00f3 pedidos</button>
+        <button class="feed-chip" data-f="jogador">S\u00f3 jogadores</button>
+      </div>
+      <div id="feed-list"><div class="feed-empty">A carregar\u2026</div></div>
+    </div>
     <div class="overlay" id="overlay"></div>
     <div class="side-panel" id="side-panel"><div id="panel-content"></div></div>
     <div class="form-panel" id="form-panel"><div id="form-content"></div></div>`
@@ -629,8 +629,8 @@ async function renderFeedPage() {
   document.getElementById('btn-logout').addEventListener('click', async () => { resetState(); await supabase.auth.signOut() })
   const btnAdd = document.getElementById('btn-add-pedido')
   if (btnAdd) btnAdd.addEventListener('click', () => openPedidoForm(null))
-  ;['feed-nav-db', 'feed-nav-db-m'].forEach(id => document.getElementById(id).addEventListener('click', goDb))
-  ;['feed-nav-ped', 'feed-nav-ped-m'].forEach(id => document.getElementById(id).addEventListener('click', goPed))
+  document.getElementById('feed-nav-db').addEventListener('click', goDb)
+  document.getElementById('feed-nav-ped').addEventListener('click', goPed)
 
   let items = []
   let filter = 'tudo'
@@ -691,9 +691,9 @@ async function renderFeedPage() {
   }
   const reload = async () => { items = await loadFeedItems(); state.feedItems = items; fillClubes(); draw() }
 
-  document.querySelectorAll('#feed-tabs [data-f]').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('#feed-chips [data-f]').forEach(t => t.addEventListener('click', () => {
     filter = t.dataset.f
-    document.querySelectorAll('#feed-tabs [data-f]').forEach(x => x.classList.toggle('active', x === t))
+    document.querySelectorAll('#feed-chips [data-f]').forEach(x => x.classList.toggle('active', x === t))
     draw()
   }))
   document.getElementById('feed-search').addEventListener('input', draw)
@@ -746,10 +746,8 @@ function renderPedidosPage() {
     </div>
 
     <div class="tabs-bar pedidos-back-bar">
-      <div class="tab-item" id="btn-bases-dados">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="15 18 9 12 15 6"/></svg>
-        Voltar \u00e0s Bases de Dados
-      </div>
+      <div class="tab-item" id="btn-bases-dados">Base de Dados</div>
+      <div class="tab-item" id="btn-feed-nav">Feed</div>
     </div>
 
     <div class="stats-bar pedidos-stats">
@@ -787,6 +785,10 @@ function bindPedidosPageEvents() {
     renderApp()
     preloadAll()
     loadPlayers()
+  })
+  document.getElementById('btn-feed-nav').addEventListener('click', () => {
+    history.pushState({}, '', '/feed')
+    renderFeedPage()
   })
   document.getElementById('overlay').addEventListener('click', closeAll)
 
