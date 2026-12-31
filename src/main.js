@@ -709,7 +709,7 @@ async function renderFeedPage() {
   const isAdmin = state.role === 'admin' || state.role === 'moderator'
   feedResetPages()
   document.getElementById('app').innerHTML = `
-    <div class="topbar">
+    <div class="topbar feed-topbar">
       <div class="topbar-left">
         <div class="topbar-logo"><img src="${LOGO}" style="width:30px;height:30px;object-fit:cover;" /></div>
         <span class="topbar-title">Feed</span>
@@ -719,17 +719,23 @@ async function renderFeedPage() {
         <button class="btn-icon" id="btn-logout" title="Sair">${icon('logout')}</button>
       </div>
     </div>
-    <div class="feed-page">
-      <div class="feed-search-bar"><div class="feed-search">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="feed-search" type="search" placeholder="Pesquisar no feed" autocomplete="off" aria-label="Pesquisar no feed" />
+    <div class="filters-bar" id="pedidos-filters-bar">
+      <div class="search-wrap">
+        ${icon('search')}
+        <input class="search-input" id="feed-search" type="search" placeholder="Pesquisar no feed" autocomplete="off" />
       </div>
+      <select class="filter-select" id="feed-pos"><option value="">Posi\u00e7\u00e3o</option>${POSICOES_PEDIDO.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+      <select class="filter-select" id="feed-clube"><option value="">Clube</option></select>
+      <select class="filter-select pf-pais-desktop" id="feed-pais"><option value="">Pa\u00eds</option></select>
+      <button class="btn-clear-filters pf-pais-desktop" id="feed-clear">Limpar</button>
+    </div>
+    <div class="feed-page">
+      <div class="feed-wrap">
       <div class="feed-chips" id="feed-chips">
         <button class="feed-chip active" data-f="tudo">Tudo</button>
         <button class="feed-chip" data-f="pedido">S\u00f3 pedidos</button>
         <button class="feed-chip" data-f="jogador">S\u00f3 jogadores</button>
-      </div></div>
-      <div class="feed-wrap"><div id="feed-list"><div class="feed-empty">A carregar\u2026</div></div><div id="feed-sentinel" class="feed-sentinel"></div></div>
+      </div><div id="feed-list"><div class="feed-empty">A carregar\u2026</div></div><div id="feed-sentinel" class="feed-sentinel"></div></div>
     </div>
     <div class="feed-fab" id="feed-fab">
       <button class="feed-pill" id="feed-go-db"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span>Base de Dados</span><span class="feed-badge" id="feed-badge-db" hidden></span></button>
@@ -766,7 +772,16 @@ async function renderFeedPage() {
     const b = document.getElementById(id)
     if (!b) return
     b.hidden = n <= 0
-    b.textContent = n > 99 ? '99+' : String(n)
+    b.textContent = n > 99 ? '+99' : '+' + n
+  }
+
+  const fillSel = (id, label, vals) => {
+    const sel = document.getElementById(id)
+    if (!sel) return
+    const cur = sel.value
+    const nomes = [...new Set(vals.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)))
+    sel.innerHTML = `<option value="">${label}</option>` + nomes.map(n => `<option value="${feedEsc(n)}">${feedEsc(n)}</option>`).join('')
+    sel.value = cur
   }
 
   const draw = () => {
@@ -777,7 +792,12 @@ async function renderFeedPage() {
     setBadge('feed-badge-ped', items.filter(i => i.kind === 'pedido' && feedIsUnread(i)).length)
     setBadge('feed-badge-db', items.filter(i => i.kind === 'jogador' && feedIsUnread(i)).length)
     const q = (document.getElementById('feed-search').value || '').trim().toLowerCase()
-    const shown = items.filter(i => (filter === 'tudo' || i.kind === filter) && (!q || [i.p.nome, i.p.clube, i.p.pais, i.p.posicao, i.p.introduzido_por, i.p.referenciador, i.p.notas, i.src].join(' ').toLowerCase().includes(q)))
+    const pos = document.getElementById('feed-pos').value
+    const clube = document.getElementById('feed-clube').value
+    const pais = document.getElementById('feed-pais').value
+    fillSel('feed-clube', 'Clube', items.map(i => i.p.clube))
+    fillSel('feed-pais', 'Pa\u00eds', items.map(i => i.p.pais))
+    const shown = items.filter(i => (filter === 'tudo' || i.kind === filter) && (!pos || posCompat(posKey(i.p.posicao), posKey(pos))) && (!clube || i.p.clube === clube) && (!pais || i.p.pais === pais) && (!q || [i.p.nome, i.p.clube, i.p.pais, i.p.posicao, i.p.introduzido_por, i.p.referenciador, i.p.notas, i.src].join(' ').toLowerCase().includes(q)))
     const sentinel = document.getElementById('feed-sentinel')
     if (!shown.length) {
       list.innerHTML = `<div class="feed-empty">${loadingMore || !allLoaded ? 'A carregar\u2026' : 'Sem resultados.'}</div>`
@@ -840,6 +860,13 @@ async function renderFeedPage() {
   })
 
   // A pesquisa so procura no feed, por isso carrega todo o historico quando se pesquisa
+  ;['feed-pos', 'feed-clube', 'feed-pais'].forEach(id => document.getElementById(id).addEventListener('change', draw))
+  document.getElementById('feed-clear').addEventListener('click', () => {
+    document.getElementById('feed-search').value = ''
+    ;['feed-pos', 'feed-clube', 'feed-pais'].forEach(id => { document.getElementById(id).value = '' })
+    draw()
+  })
+
   let loadingAll = false
   document.getElementById('feed-search').addEventListener('input', async () => {
     draw()
