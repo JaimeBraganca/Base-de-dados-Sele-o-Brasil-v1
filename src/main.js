@@ -597,9 +597,10 @@ async function renderFeedPage() {
       <button class="btn-clear-filters" id="feed-clear">Limpar</button>
     </div>
     <div class="tabs-bar pedidos-back-bar">
-      <div class="tab-item active" id="feed-nav-feed">Feed</div>
       <div class="tab-item" id="feed-nav-ped">Pedidos</div>
       <div class="tab-item" id="feed-nav-db">Base de Dados</div>
+      <div style="flex:1"></div>
+      <div class="tab-item active" id="feed-nav-feed">Feed</div>
     </div>
     <div class="stats-bar pedidos-stats">
       <div class="stats-count" id="feed-count"><strong>0</strong> de 0 itens</div>
@@ -748,9 +749,10 @@ function renderPedidosPage() {
     </div>
 
     <div class="tabs-bar pedidos-back-bar">
-      <div class="tab-item" id="btn-feed-nav">Feed</div>
       <div class="tab-item active" id="btn-pedidos-nav">Pedidos</div>
       <div class="tab-item" id="btn-bases-dados">Base de Dados</div>
+      <div style="flex:1"></div>
+      <div class="tab-item" id="btn-feed-nav">Feed</div>
     </div>
 
     <div class="stats-bar pedidos-stats">
@@ -884,23 +886,11 @@ function renderApp() {
         <button class="btn-clear-filters" id="btn-clear">Limpar</button>
       </div>
       <div class="tabs-bar pedidos-back-bar">
-        <div class="tab-item" id="nav-feed">Feed</div>
-        <div class="tab-item" id="nav-ped">Pedidos</div>
         <div class="tab-item active" id="nav-db">Base de Dados</div>
+        <div class="tab-item" id="nav-ped">Pedidos</div>
+        <div style="flex:1"></div>
+        <div class="tab-item" id="nav-feed">Feed</div>
       </div>
-      <div class="tabs-bar" id="tabs-bar">
-        ${DATABASES.map(db => {
-          let logoHtml = ''
-          if (db.id === 'geral') logoHtml = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="14" height="14"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`
-          if (db.id === 'mercado') logoHtml = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="14" height="14"><line x1="2" y1="20" x2="22" y2="20"/><rect x="2" y="12" width="3" height="8"/><rect x="7" y="8" width="3" height="12"/><rect x="12" y="14" width="3" height="6"/><circle cx="20" cy="9" r="4"/><text x="18.2" y="12.5" font-size="5" font-weight="bold" fill="currentColor" stroke="none">$</text></svg>`
-          if (db.id === 'ligas-portugal') logoHtml = `<img src="${LIGA_PORTUGAL_LOGO}" alt="LP" />`
-          if (db.id === 'ligas-brasil') logoHtml = `<img src="${BRASILEIRAO_LOGO}" alt="BR" />`
-          if (db.id === 'cbf') logoHtml = `<img src="${CBF_LOGO}" alt="CBF" />`
-          if (db.id === 'fpf') logoHtml = `<img src="${FPF_LOGO}" alt="FPF" />`
-          return `<div class="tab-item ${state.activeDb === db.id ? 'active' : ''}" data-db="${db.id}">${logoHtml}${db.label}</div>`
-        }).join('')}
-      </div>
-
       <div class="stats-bar pedidos-stats">
         <div class="stats-count" id="stats-count"><strong>${state.filtered.length}</strong> de ${state.players.length} jogadores</div>
         <div class="sort-controls">
@@ -913,6 +903,19 @@ function renderApp() {
           </select>
           <button class="sort-dir-btn" id="sort-dir">\u2191\u2193</button>
         </div>
+      </div>
+
+      <div class="tabs-bar" id="tabs-bar">
+        ${DATABASES.map(db => {
+          let logoHtml = ''
+          if (db.id === 'geral') logoHtml = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="14" height="14"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`
+          if (db.id === 'mercado') logoHtml = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="14" height="14"><line x1="2" y1="20" x2="22" y2="20"/><rect x="2" y="12" width="3" height="8"/><rect x="7" y="8" width="3" height="12"/><rect x="12" y="14" width="3" height="6"/><circle cx="20" cy="9" r="4"/><text x="18.2" y="12.5" font-size="5" font-weight="bold" fill="currentColor" stroke="none">$</text></svg>`
+          if (db.id === 'ligas-portugal') logoHtml = `<img src="${LIGA_PORTUGAL_LOGO}" alt="LP" />`
+          if (db.id === 'ligas-brasil') logoHtml = `<img src="${BRASILEIRAO_LOGO}" alt="BR" />`
+          if (db.id === 'cbf') logoHtml = `<img src="${CBF_LOGO}" alt="CBF" />`
+          if (db.id === 'fpf') logoHtml = `<img src="${FPF_LOGO}" alt="FPF" />`
+          return `<div class="tab-item ${state.activeDb === db.id ? 'active' : ''}" data-db="${db.id}">${logoHtml}${db.label}</div>`
+        }).join('')}
       </div>
 
       <div class="player-list" id="player-list">
