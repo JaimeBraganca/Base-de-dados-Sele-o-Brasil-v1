@@ -370,7 +370,7 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 
 /* Transferencia a meio entre Posicao e Salario (cabecalho e linhas) */
 @media (min-width: 481px) {
-  .pedido-list-head > div:nth-child(3), .pedido-col-item:nth-child(2) { transform: translateX(calc(25% - 10px)); }
+  .pedido-list-head > div:nth-child(3), .pedido-col-item:nth-child(2) { transform: translateX(calc(25% - 19px)); }
 }
 
 /* Pedidos: barra 'Voltar' e cabecalho das colunas ficam fixos ao fazer scroll */
