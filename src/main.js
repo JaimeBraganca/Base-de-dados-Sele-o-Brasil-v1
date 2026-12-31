@@ -1441,7 +1441,7 @@ function renderPedidos() {
     return
   }
 
-  const headRow = `<div class="pedido-list-head"><div>Clube</div><div class="plh-c">Posi\u00e7\u00e3o</div><div class="plh-c plh-hide-m">Transfer\u00eancia</div><div class="plh-r plh-hide-m">Sal\u00e1rio</div><div></div></div>`
+  const headRow = `<div class="pedido-list-head"><div>Clube</div><div class="plh-c">Posi\u00e7\u00e3o</div><div class="plh-c plh-hide-m">Valor da Transfer\u00eancia</div><div class="plh-r plh-hide-m">Sal\u00e1rio (Net)</div><div></div></div>`
   container.innerHTML = headRow + pedidos.map(p => {
     const initClube = (p.clube || '?').substring(0, 2).toUpperCase()
     const logoHtml = p.logo_url
