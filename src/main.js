@@ -649,7 +649,7 @@ async function renderFeedPage() {
       <div class="tab-item" id="feed-nav-ped">Pedidos</div>
       <div class="tab-item" id="feed-nav-db">Base de Dados</div>
       <div style="flex:1"></div>
-      <div class="tab-item active" id="feed-nav-feed">Feed</div>
+      <div class="tab-item active" id="feed-nav-feed"><svg class="nav-feed-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M16 6h3a1 1 0 0 1 1 1v11a2 2 0 0 1-4 0v-13a1 1 0 0 0-1-1h-10a1 1 0 0 0-1 1v12a3 3 0 0 0 3 3h11"/><path d="M8 8h4"/><path d="M8 12h4"/><path d="M8 16h4"/></svg>Feed</div>
     </div>
     <div class="stats-bar pedidos-stats">
       <div class="stats-count" id="feed-count"><strong>0</strong> de 0 itens</div>
@@ -801,7 +801,7 @@ function renderPedidosPage() {
       <div class="tab-item active" id="btn-pedidos-nav">Pedidos</div>
       <div class="tab-item" id="btn-bases-dados">Base de Dados</div>
       <div style="flex:1"></div>
-      <div class="tab-item" id="btn-feed-nav">Feed</div>
+      <div class="tab-item" id="btn-feed-nav"><svg class="nav-feed-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M16 6h3a1 1 0 0 1 1 1v11a2 2 0 0 1-4 0v-13a1 1 0 0 0-1-1h-10a1 1 0 0 0-1 1v12a3 3 0 0 0 3 3h11"/><path d="M8 8h4"/><path d="M8 12h4"/><path d="M8 16h4"/></svg>Feed</div>
     </div>
 
     <div class="stats-bar pedidos-stats">
@@ -938,7 +938,7 @@ function renderApp() {
         <div class="tab-item active" id="nav-db">Base de Dados</div>
         <div class="tab-item" id="nav-ped">Pedidos</div>
         <div style="flex:1"></div>
-        <div class="tab-item" id="nav-feed">Feed</div>
+        <div class="tab-item" id="nav-feed"><svg class="nav-feed-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M16 6h3a1 1 0 0 1 1 1v11a2 2 0 0 1-4 0v-13a1 1 0 0 0-1-1h-10a1 1 0 0 0-1 1v12a3 3 0 0 0 3 3h11"/><path d="M8 8h4"/><path d="M8 12h4"/><path d="M8 16h4"/></svg>Feed</div>
       </div>
       <div class="stats-bar pedidos-stats">
         <div class="stats-count" id="stats-count"><strong>${state.filtered.length}</strong> de ${state.players.length} jogadores</div>
