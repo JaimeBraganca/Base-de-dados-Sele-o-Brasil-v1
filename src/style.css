@@ -454,3 +454,5 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 
 /* Barra dos separadores da Base de Dados com a mesma altura do cabecalho das colunas dos pedidos */
 #tabs-bar { height: 45px; box-sizing: border-box; align-items: center; }
+
+.nav-feed-ico { color: var(--accent); flex-shrink: 0; }
