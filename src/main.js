@@ -442,13 +442,15 @@ function feedEsc(v) {
   return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+const FEED_MESES = ['Janeiro', 'Fevereiro', 'Mar\u00e7o', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 function feedDayLabel(d) {
   const t0 = new Date(); t0.setHours(0, 0, 0, 0)
   const d0 = new Date(d); d0.setHours(0, 0, 0, 0)
   const diff = Math.round((t0 - d0) / 86400000)
   if (diff <= 0) return 'Hoje'
   if (diff === 1) return 'Ontem'
-  return d0.toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })
+  if (diff <= 6) return 'Esta semana'
+  return d0.getDate() + ' de ' + FEED_MESES[d0.getMonth()] + ' ' + d0.getFullYear()
 }
 
 // Normaliza posicoes ("M\u00e9dio Of.", "Medio Ofensivo", "GR"...) para comparar pedidos e jogadores
@@ -501,43 +503,126 @@ function playerMatches(pl) {
   return (state.pedidos || []).filter(ped => playerFitsPedido(pl, ped))
 }
 
-async function loadFeedItems() {
-  const since = new Date(Date.now() - 30 * 86400000).toISOString().split('T')[0]
+// ---- Feed: itens por ler (por colaborador) ----
+const FEED_PAGE = 40
+const FEED_UNREAD_DAYS = 14
+
+async function loadFeedReads() {
+  const uid = state.user && state.user.id
+  const set = new Set()
+  try { JSON.parse(localStorage.getItem('feed_read_' + uid) || '[]').forEach(k => set.add(k)) } catch (e) { /* sem storage */ }
+  try {
+    const { data, error } = await supabase.from('feed_reads').select('item_key').eq('user_id', uid).limit(5000)
+    if (!error) (data || []).forEach(r => set.add(r.item_key))
+  } catch (e) { console.log('feed_reads', e) }
+  state.feedReads = set
+}
+
+function markFeedRead(key) {
+  if (!state.feedReads || state.feedReads.has(key)) return
+  state.feedReads.add(key)
+  const uid = state.user && state.user.id
+  try { localStorage.setItem('feed_read_' + uid, JSON.stringify([...state.feedReads].slice(-3000))) } catch (e) { /* sem storage */ }
+  supabase.from('feed_reads').upsert({ user_id: uid, item_key: key }, { onConflict: 'user_id,item_key' }).then(() => {}, () => {})
+}
+
+function feedIsUnread(it) {
+  if (!it.when || it.when.getTime() <= 0) return false
+  if (Date.now() - it.when.getTime() > FEED_UNREAD_DAYS * 86400000) return false
+  return !(state.feedReads && state.feedReads.has(it.key))
+}
+
+// ---- Feed: carregamento infinito (jogadores por data de entrada, do mais recente para o mais antigo) ----
+function feedResetPages() {
+  state.feedPlayers = []
+  state.feedKeys = new Set()
+  state.feedCur = {}
+}
+
+function feedAllDone() {
+  const tabs = DATABASES.filter(d => d.table)
+  return tabs.every(d => state.feedCur[d.table] && state.feedCur[d.table].done)
+}
+
+async function loadFeedPage() {
+  const tabs = DATABASES.filter(d => d.table)
+  await Promise.all(tabs.map(async d => {
+    const c = state.feedCur[d.table] || (state.feedCur[d.table] = { oldest: null, done: false })
+    if (c.done) return
+    const fetchPage = async strict => {
+      let q = supabase.from(d.table).select('*').not('data_insercao', 'is', null).order('data_insercao', { ascending: false }).limit(FEED_PAGE)
+      if (c.oldest) q = strict ? q.lt('data_insercao', c.oldest) : q.lte('data_insercao', c.oldest)
+      const { data, error } = await q
+      if (error) { console.log('feed jogadores', d.table, error); return null }
+      return data || []
+    }
+    let rows = await fetchPage(false)
+    if (rows === null) { c.done = true; return }
+    const add = list => {
+      let n = 0
+      list.forEach(p => {
+        const key = 'jogador:' + d.table + ':' + p.id
+        if (state.feedKeys.has(key)) return
+        state.feedKeys.add(key); n++
+        state.feedPlayers.push({ kind: 'jogador', key, when: new Date(p.data_insercao), p: { ...p, ano: p.ano != null ? String(p.ano) : '', _source: d.label, _sourceTable: d.table }, src: d.label })
+      })
+      return n
+    }
+    let n = add(rows)
+    if (n === 0 && rows.length) { rows = (await fetchPage(true)) || []; n = add(rows) }
+    if (rows.length) c.oldest = rows[rows.length - 1].data_insercao
+    if (rows.length < FEED_PAGE || (n === 0 && !rows.length)) c.done = true
+  }))
+}
+
+// Itens mais antigos que este limite ainda podem faltar (ha tabelas por carregar), por isso ficam escondidos
+function feedHorizon() {
+  if (feedAllDone()) return 0
+  let h = 0
+  DATABASES.filter(d => d.table).forEach(d => {
+    const c = state.feedCur[d.table]
+    if (c && !c.done && c.oldest) h = Math.max(h, new Date(c.oldest).getTime())
+  })
+  return h
+}
+
+function feedBuildItems() {
   const items = []
   ;(state.pedidos || []).forEach(p => {
     const when = p.created_at || p.data_insercao || null
-    if (when && new Date(when) < new Date(since)) return
-    items.push({ kind: 'pedido', when: when ? new Date(when) : new Date(0), p })
+    items.push({ kind: 'pedido', key: 'pedido:' + p.id, when: when ? new Date(when) : new Date(0), p })
   })
-  await Promise.all(DATABASES.filter(d => d.table).map(async d => {
-    try {
-      const { data, error } = await supabase.from(d.table).select('*').gte('data_insercao', since).limit(100)
-      if (error) return
-      ;(data || []).forEach(p => items.push({ kind: 'jogador', when: new Date(p.data_insercao), p: { ...p, ano: p.ano != null ? String(p.ano) : '', _source: d.label, _sourceTable: d.table }, src: d.label }))
-    } catch (e) { console.log('feed jogadores', d.table, e) }
-  }))
-  items.sort((a, b) => b.when - a.when)
-  return items
+  state.feedPlayers.forEach(i => items.push(i))
+  const h = feedHorizon()
+  const out = items.filter(i => i.when.getTime() <= 0 || i.when.getTime() >= h)
+  out.sort((a, b) => b.when - a.when)
+  return out
 }
 
 function feedCardHtml(it, isAdmin) {
   const p = it.p
-  const time = it.when.getTime() > 0 ? it.when.toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' }) : ''
+  const unread = feedIsUnread(it)
+  const dot = unread ? '<span class="feed-dot"></span>' : ''
+  const novo = unread ? '<span class="feed-new">NOVO</span>' : ''
+  const cls = 'feed-card' + (unread ? ' feed-unread' : '')
+  const time = it.when.getTime() > 0 ? String(it.when.getDate()).padStart(2, '0') + '/' + String(it.when.getMonth() + 1).padStart(2, '0') : ''
   if (it.kind === 'pedido') {
     const ini = feedEsc((p.clube || '?').substring(0, 2).toUpperCase())
     const logo = p.logo_url ? `<img class="feed-logo" src="${feedEsc(p.logo_url)}" alt="" />` : `<div class="feed-logo feed-ini">${ini}</div>`
     const notas = p.notas ? (p.notas.length > 220 ? p.notas.substring(0, 220) + '\u2026' : p.notas) : ''
     const ms = pedidoMatches(p)
-    const matchHtml = ms.length ? `<div class="feed-match"><span class="feed-match-n">${ms.length} ${ms.length === 1 ? 'jogador da base encaixa' : 'jogadores da base encaixam'}</span>${ms.slice(0, 3).map(m => `<span class="feed-chip-pl" data-pl="${feedEsc(m.id)}|${feedEsc(m._sourceTable)}">${feedEsc(m.nome)}</span>`).join('')}${ms.length > 3 ? `<span class="feed-more">+${ms.length - 3}</span>` : ''}</div>` : ''
     const nSug = Array.isArray(p.jogadores_sugeridos) ? p.jogadores_sugeridos.length : 0
-    return `<article class="feed-card" data-kind="pedido" data-open="pedido:${feedEsc(p.id)}">
+    const sugTxt = nSug ? `${nSug} ${nSug === 1 ? 'jogador proposto' : 'jogadores propostos'}` : 'Ainda sem jogadores propostos'
+    const matchHtml = `<div class="feed-match">
+        ${ms.length ? `<div class="feed-match-line"><span class="feed-match-n">${ms.length} ${ms.length === 1 ? 'jogador da base encaixa' : 'jogadores da base encaixam'}</span>${ms.slice(0, 3).map(m => `<span class="feed-chip-pl" data-pl="${feedEsc(m.id)}|${feedEsc(m._sourceTable)}">${feedEsc(m.nome)}</span>`).join('')}${ms.length > 3 ? `<span class="feed-more">+${ms.length - 3}</span>` : ''}</div>` : '<div class="feed-match-line"><span class="feed-match-n">Nenhum jogador da base encaixa</span></div>'}
+        <div class="feed-meta">${sugTxt}</div></div>`
+    return `<article class="${cls}" data-key="${feedEsc(it.key)}">${dot}
       <div class="feed-head">${logo}
         <div class="feed-title"><div class="feed-name">${feedEsc(p.clube || '\u2014')}</div><div class="feed-sub">${feedEsc(p.pais || '')}</div></div>
-        <span class="feed-tag feed-tag-pedido">Pedido</span><span class="feed-time">${time}</span></div>
+        ${novo}<span class="feed-tag feed-tag-pedido">Pedido</span><span class="feed-time">${time}</span></div>
       <div class="feed-row">${p.posicao ? `<span class="feed-pos">${feedEsc(p.posicao)}</span>` : ''}
         ${p.valor_transferencia ? `<span class="feed-meta">Transfer\u00eancia ${feedEsc(p.valor_transferencia)}</span>` : ''}
-        ${p.salario ? `<span class="feed-meta">Sal\u00e1rio ${feedEsc(p.salario)}</span>` : ''}
-        ${nSug ? `<span class="feed-meta">${nSug} ${nSug === 1 ? 'jogador proposto' : 'jogadores propostos'}</span>` : ''}</div>
+        ${p.salario ? `<span class="feed-meta">Sal\u00e1rio ${feedEsc(p.salario)}</span>` : ''}</div>
       ${notas ? `<p class="feed-notes">${feedEsc(notas)}</p>` : ''}
       ${matchHtml}
       <div class="feed-foot"><span class="feed-meta">${p.introduzido_por ? 'Introduzido por <strong>' + feedEsc(p.introduzido_por) + '</strong>' : ''}</span>
@@ -546,24 +631,24 @@ function feedCardHtml(it, isAdmin) {
   }
   const av = p.foto ? `<img class="feed-logo feed-round" src="${feedEsc(p.foto)}" alt="" />` : `<div class="feed-logo feed-round feed-ini feed-ini-g">${feedEsc(initials(p.nome || '?'))}</div>`
   const pm = playerMatches(p)
-  const matchHtml = pm.length ? `<div class="feed-match"><span class="feed-match-n">Encaixa em ${pm.length} ${pm.length === 1 ? 'pedido' : 'pedidos'}</span>${pm.slice(0, 3).map(m => `<span class="feed-chip-pl" data-pd="${feedEsc(m.id)}">${feedEsc(m.clube)}</span>`).join('')}${pm.length > 3 ? `<span class="feed-more">+${pm.length - 3}</span>` : ''}</div>` : ''
-  return `<article class="feed-card" data-kind="jogador" data-open="jogador:${feedEsc(p.id)}">
+  const fitTxt = pm.length ? `Encaixa em ${pm.length} ${pm.length === 1 ? 'pedido' : 'pedidos'}` : 'N\u00e3o encaixa em nenhum pedido'
+  return `<article class="${cls}" data-key="${feedEsc(it.key)}">${dot}
       <div class="feed-head">${av}
         <div class="feed-title"><div class="feed-name">${feedEsc(p.nome || '\u2014')}</div><div class="feed-sub">${feedEsc([p.ano, p.clube, it.src].filter(Boolean).join(' \u00b7 '))}</div></div>
-        <span class="feed-tag feed-tag-jogador">Jogador novo</span><span class="feed-time">${time}</span></div>
-      <div class="feed-row">${p.posicao ? `<span class="feed-pos">${feedEsc(p.posicao)}</span>` : ''}${p.nivel ? `<span class="feed-meta">N\u00edvel ${feedEsc(p.nivel)}</span>` : ''}</div>
-      ${matchHtml}
-      <div class="feed-foot"><span class="feed-meta">${p.referenciador ? 'Referenciado por <strong>' + feedEsc(p.referenciador) + '</strong>' : ''}</span>
-        <span class="feed-actions">${isAdmin ? `<button class="feed-btn feed-btn-primary" data-propose="${feedEsc(p.id)}">Propor a um clube</button>` : ''}<span class="feed-open">Ver ficha ${icon('chevron')}</span></span></div>
+        ${novo}<span class="feed-tag feed-tag-jogador">Jogador</span><span class="feed-time">${time}</span></div>
+      <div class="feed-row feed-row-split"><span class="feed-row-l">${p.posicao ? `<span class="feed-pos">${feedEsc(p.posicao)}</span>` : ''}<span class="feed-meta">${fitTxt}</span></span>
+        ${isAdmin ? `<button class="feed-btn feed-btn-primary" data-propose="${feedEsc(it.key)}">Propor a um clube</button>` : ''}</div>
     </article>`
 }
 
 function openFeedItem(key) {
-  const [kind, id] = key.split(':')
-  const it = (state.feedItems || []).find(i => i.kind === kind && String(i.p.id) === String(id))
+  const it = (state.feedItems || []).find(i => i.key === key)
   if (!it) { showToast('N\u00e3o encontrei este item.', 'error'); return }
-  history.replaceState(null, '', '/feed#' + kind + '=' + encodeURIComponent(id))
-  if (kind === 'pedido') openPedidoPanel(it.p); else openPanel(it.p)
+  const rest = key.substring(key.indexOf(':') + 1)
+  history.replaceState(null, '', '/feed#' + it.kind + '=' + encodeURIComponent(rest))
+  markFeedRead(key)
+  if (state.onFeedRedraw) state.onFeedRedraw()
+  if (it.kind === 'pedido') openPedidoPanel(it.p); else openPanel(it.p)
 }
 
 function closeFeedModal() {
@@ -625,46 +710,18 @@ async function renderFeedPage() {
   state.onFeedRefresh = null
   state.onFeedRedraw = null
   const isAdmin = state.role === 'admin' || state.role === 'moderator'
+  feedResetPages()
   document.getElementById('app').innerHTML = `
-    <div class="topbar">
-      <div class="topbar-left">
-        <div class="topbar-logo"><img src="${LOGO}" style="width:30px;height:30px;object-fit:cover;" /></div>
-        <span class="topbar-title">Feed</span><span class="feed-exp">Experimental</span>
-      </div>
-      <div class="topbar-right">
-        ${isAdmin ? `<button class="btn-add" id="btn-add-pedido">${icon('plus')}<span>Novo Pedido</span></button>` : ''}
-        <button class="btn-icon" id="btn-logout" title="Sair">${icon('logout')}</button>
-      </div>
+    <div class="feed-page">
+      <div class="feed-search-bar"><div class="feed-search">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="feed-search" type="search" placeholder="Pesquisar no feed" autocomplete="off" aria-label="Pesquisar no feed" />
+      </div></div>
+      <div class="feed-wrap"><div id="feed-list"><div class="feed-empty">A carregar\u2026</div></div><div id="feed-sentinel" class="feed-sentinel"></div></div>
     </div>
-    <div class="filters-bar" id="pedidos-filters-bar">
-      <div class="search-wrap">
-        ${icon('search')}
-        <input class="search-input" id="feed-search" type="search" placeholder="Pesquisar jogador, clube, pa\u00eds..." />
-      </div>
-      <select class="filter-select" id="feed-pos"><option value="">Posi\u00e7\u00e3o</option>${POSICOES_PEDIDO.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
-      <select class="filter-select" id="feed-clube"><option value="">Clube</option></select>
-      <button class="btn-clear-filters" id="feed-clear">Limpar</button>
-    </div>
-    <div class="tabs-bar pedidos-back-bar">
-      <div class="tab-item" id="feed-nav-ped">Pedidos</div>
-      <div class="tab-item" id="feed-nav-db">Base de Dados</div>
-      <div style="flex:1"></div>
-      <div class="tab-item active" id="feed-nav-feed"><svg class="nav-feed-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="16" height="16" aria-hidden="true"><path d="M16 6h3a1 1 0 0 1 1 1v11a2 2 0 0 1-4 0v-13a1 1 0 0 0-1-1h-10a1 1 0 0 0-1 1v12a3 3 0 0 0 3 3h11"/><path d="M8 8h4"/><path d="M8 12h4"/><path d="M8 16h4"/></svg>Feed</div>
-    </div>
-    <div class="stats-bar pedidos-stats">
-      <div class="stats-count" id="feed-count"><strong>0</strong> de 0 itens</div>
-      <div class="sort-controls">
-        <select class="sort-select" id="feed-sort"><option value="data">Data</option><option value="nome">Nome / Clube</option></select>
-        <button class="sort-dir-btn" id="feed-sort-dir">\u2191\u2193</button>
-      </div>
-    </div>
-    <div class="feed-wrap">
-      <div class="feed-chips" id="feed-chips">
-        <button class="feed-chip active" data-f="tudo">Tudo</button>
-        <button class="feed-chip" data-f="pedido">S\u00f3 pedidos</button>
-        <button class="feed-chip" data-f="jogador">S\u00f3 jogadores</button>
-      </div>
-      <div id="feed-list"><div class="feed-empty">A carregar\u2026</div></div>
+    <div class="feed-fab" id="feed-fab">
+      <button class="feed-pill" id="feed-go-db"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span>Base de Dados</span><span class="feed-badge" id="feed-badge-db" hidden></span></button>
+      <button class="feed-pill" id="feed-go-ped"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Pedidos</span><span class="feed-badge" id="feed-badge-ped" hidden></span></button>
     </div>
     <div class="overlay" id="overlay"></div>
     <div class="side-panel" id="side-panel"><div id="panel-content"></div></div>
@@ -677,92 +734,102 @@ async function renderFeedPage() {
 
   const goDb = () => { setLastView('db'); history.pushState({}, '', '/'); renderApp(); preloadAll(); loadPlayers() }
   const goPed = () => { history.pushState({}, '', '/pedidos'); renderPedidosPage() }
-  document.getElementById('btn-logout').addEventListener('click', async () => { resetState(); await supabase.auth.signOut() })
-  const btnAdd = document.getElementById('btn-add-pedido')
-  if (btnAdd) btnAdd.addEventListener('click', () => openPedidoForm(null))
-  document.getElementById('feed-nav-feed').addEventListener('click', () => {})
-  document.getElementById('feed-nav-db').addEventListener('click', goDb)
-  document.getElementById('feed-nav-ped').addEventListener('click', goPed)
+  document.getElementById('feed-go-db').addEventListener('click', goDb)
+  document.getElementById('feed-go-ped').addEventListener('click', goPed)
 
   let items = []
-  let filter = 'tudo'
-  let sortDir = 1
-  const itemName = i => String(i.kind === 'pedido' ? i.p.clube : i.p.nome || '')
+  let loadingMore = false
+  let allLoaded = false
+
+  const setBadge = (id, n) => {
+    const b = document.getElementById(id)
+    if (!b) return
+    b.hidden = n <= 0
+    b.textContent = n > 99 ? '99+' : String(n)
+  }
 
   const draw = () => {
     const list = document.getElementById('feed-list')
     if (!list) return
+    items = feedBuildItems()
+    state.feedItems = items
+    setBadge('feed-badge-ped', items.filter(i => i.kind === 'pedido' && feedIsUnread(i)).length)
+    setBadge('feed-badge-db', items.filter(i => i.kind === 'jogador' && feedIsUnread(i)).length)
     const q = (document.getElementById('feed-search').value || '').trim().toLowerCase()
-    const pos = document.getElementById('feed-pos').value
-    const clube = document.getElementById('feed-clube').value
-    const sort = document.getElementById('feed-sort').value
-    const shown = items.filter(i => (filter === 'tudo' || i.kind === filter)
-      && (!pos || posCompat(posKey(i.p.posicao), posKey(pos)))
-      && (!clube || i.p.clube === clube)
-      && (!q || [i.p.nome, i.p.clube, i.p.pais, i.p.posicao, i.p.introduzido_por, i.p.referenciador, i.p.notas].join(' ').toLowerCase().includes(q)))
-    if (sort === 'nome') shown.sort((a, b) => sortDir * itemName(a).localeCompare(itemName(b)))
-    else shown.sort((a, b) => sortDir * (b.when - a.when))
-    document.getElementById('feed-count').innerHTML = `<strong>${shown.length}</strong> de ${items.length} itens`
-    if (!shown.length) { list.innerHTML = '<div class="feed-empty">Sem resultados.</div>'; return }
-    let html = '', last = ''
-    shown.forEach(i => {
-      if (sort === 'data') {
+    const shown = items.filter(i => !q || [i.p.nome, i.p.clube, i.p.pais, i.p.posicao, i.p.introduzido_por, i.p.referenciador, i.p.notas, i.src].join(' ').toLowerCase().includes(q))
+    const sentinel = document.getElementById('feed-sentinel')
+    if (!shown.length) {
+      list.innerHTML = `<div class="feed-empty">${loadingMore || !allLoaded ? 'A carregar\u2026' : 'Sem resultados.'}</div>`
+    } else {
+      let html = '', last = ''
+      shown.forEach(i => {
         const day = i.when.getTime() > 0 ? feedDayLabel(i.when) : 'Sem data'
         if (day !== last) { html += `<div class="feed-day">${feedEsc(day)}</div>`; last = day }
-      }
-      html += feedCardHtml(i, isAdmin)
-    })
-    list.innerHTML = html
-    list.querySelectorAll('[data-open]').forEach(card => card.addEventListener('click', () => openFeedItem(card.dataset.open)))
-    list.querySelectorAll('[data-propose]').forEach(b => b.addEventListener('click', e => {
-      e.stopPropagation()
-      const it = items.find(i => i.kind === 'jogador' && String(i.p.id) === String(b.dataset.propose))
-      if (it) openProposeModal(it.p)
-    }))
-    list.querySelectorAll('[data-pl]').forEach(c => c.addEventListener('click', e => {
-      e.stopPropagation()
-      const [id, tb] = c.dataset.pl.split('|')
-      const pl = (state.dbCache['geral'] || []).find(x => String(x.id) === id && x._sourceTable === tb)
-      if (pl) openPanel(pl)
-    }))
-    list.querySelectorAll('[data-pd]').forEach(c => c.addEventListener('click', e => {
-      e.stopPropagation()
-      const ped = (state.pedidos || []).find(x => String(x.id) === c.dataset.pd)
-      if (ped) openPedidoPanel(ped)
-    }))
+        html += feedCardHtml(i, isAdmin)
+      })
+      list.innerHTML = html
+    }
+    if (sentinel) sentinel.textContent = allLoaded ? (shown.length ? 'Fim do feed' : '') : 'A carregar mais\u2026'
   }
   state.onFeedRedraw = draw
 
-  const fillClubes = () => {
-    const sel = document.getElementById('feed-clube')
-    if (!sel) return
-    const cur = sel.value
-    const nomes = [...new Set(items.map(i => i.p.clube).filter(Boolean))].sort((a, b) => a.localeCompare(b))
-    sel.innerHTML = '<option value="">Clube</option>' + nomes.map(n => `<option value="${feedEsc(n)}">${feedEsc(n)}</option>`).join('')
-    sel.value = cur
+  const loadMore = async () => {
+    if (loadingMore || allLoaded || !state.feedMode) return
+    loadingMore = true
+    try { await loadFeedPage() } finally { loadingMore = false }
+    allLoaded = feedAllDone()
+    if (state.feedMode) { draw(); watchSentinel() }
   }
-  const reload = async () => { items = await loadFeedItems(); state.feedItems = items; fillClubes(); draw() }
 
-  document.querySelectorAll('#feed-chips [data-f]').forEach(t => t.addEventListener('click', () => {
-    filter = t.dataset.f
-    document.querySelectorAll('#feed-chips [data-f]').forEach(x => x.classList.toggle('active', x === t))
-    draw()
-  }))
-  document.getElementById('feed-search').addEventListener('input', draw)
-  document.getElementById('feed-pos').addEventListener('change', draw)
-  document.getElementById('feed-clube').addEventListener('change', draw)
-  document.getElementById('feed-sort').addEventListener('change', draw)
-  document.getElementById('feed-sort-dir').addEventListener('click', () => { sortDir = -sortDir; draw() })
-  document.getElementById('feed-clear').addEventListener('click', () => {
-    document.getElementById('feed-search').value = ''
-    document.getElementById('feed-pos').value = ''
-    document.getElementById('feed-clube').value = ''
-    draw()
+  let io = null
+  const watchSentinel = () => {
+    const s = document.getElementById('feed-sentinel')
+    if (!s || !('IntersectionObserver' in window)) return
+    if (io) io.disconnect()
+    io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore() }, { rootMargin: '500px' })
+    io.observe(s)
+  }
+
+  const list = document.getElementById('feed-list')
+  list.addEventListener('click', e => {
+    const propose = e.target.closest('[data-propose]')
+    if (propose) {
+      e.stopPropagation()
+      const it = items.find(i => i.key === propose.dataset.propose)
+      if (it) openProposeModal(it.p)
+      return
+    }
+    const chipPl = e.target.closest('[data-pl]')
+    if (chipPl) {
+      e.stopPropagation()
+      const [id, tb] = chipPl.dataset.pl.split('|')
+      const pl = (state.dbCache['geral'] || []).find(x => String(x.id) === id && x._sourceTable === tb)
+      if (pl) openPanel(pl)
+      return
+    }
+    const card = e.target.closest('[data-key]')
+    if (card) openFeedItem(card.dataset.key)
   })
 
+  // A pesquisa so procura no feed, por isso carrega todo o historico quando se pesquisa
+  let loadingAll = false
+  document.getElementById('feed-search').addEventListener('input', async () => {
+    draw()
+    if (loadingAll || allLoaded || !document.getElementById('feed-search').value.trim()) return
+    loadingAll = true
+    try {
+      let guard = 0
+      while (!allLoaded && guard++ < 60 && state.feedMode) { await loadMore(); if (!allLoaded) await new Promise(r => setTimeout(r, 100)) }
+    } finally { loadingAll = false }
+  })
+
+  await loadFeedReads()
   await loadPedidos()
-  await reload()
-  state.onFeedRefresh = reload
+  await loadFeedPage()
+  allLoaded = feedAllDone()
+  draw()
+  watchSentinel()
+  state.onFeedRefresh = () => { draw() }
   const m = location.hash.match(/^#(pedido|jogador)=(.+)$/)
   if (m) openFeedItem(m[1] + ':' + decodeURIComponent(m[2]))
   preloadAll().then(() => { if (state.feedMode) draw() })
