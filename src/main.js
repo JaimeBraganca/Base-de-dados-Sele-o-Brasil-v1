@@ -1539,7 +1539,20 @@ function applyPedidoFilters() {
   if (state.pedidoFilterPais) list = list.filter(p => p.pais === state.pedidoFilterPais)
   const col = state.pedidoSortCol || 'clube'
   const dir = state.pedidoSortDir || 1
-  list.sort((a, b) => dir * (a[col]||'').toString().localeCompare((b[col]||'').toString()))
+  if (col === 'valor_transferencia' || col === 'salario' || col === 'budget_total') {
+    const num = p => col === 'budget_total'
+      ? parseValor(computeBudget(p.valor_transferencia, p.salario) || p.budget_total)
+      : parseValor(p[col])
+    list.sort((a, b) => {
+      const x = num(a), y = num(b)
+      if (x === null && y === null) return 0
+      if (x === null) return 1
+      if (y === null) return -1
+      return dir * (x - y)
+    })
+  } else {
+    list.sort((a, b) => dir * (a[col]||'').toString().localeCompare((b[col]||'').toString()))
+  }
   state.pedidosFiltered = list
   populatePedidoFilterDropdowns()
   renderPedidos()
