@@ -451,3 +451,6 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
   #pedidos-filters-bar .search-wrap { flex: 0 0 calc(100% - 368px); min-width: 200px; }
   #pedidos-filters-bar .filter-select { flex: 1 1 0; min-width: 0; width: 0; padding-right: 24px; text-overflow: ellipsis; }
 }
+
+/* Barra dos separadores da Base de Dados com a mesma altura do cabecalho das colunas dos pedidos */
+#tabs-bar { height: 45px; box-sizing: border-box; align-items: center; }
