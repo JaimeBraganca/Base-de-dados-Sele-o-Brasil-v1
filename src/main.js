@@ -18,6 +18,7 @@ const PEDIDOS_DB = { id: 'pedidos', label: '<svg viewBox=\"0 0 24 24\" fill=\"no
 
 import { supabase } from './supabase.js'
 
+const POSICOES_PEDIDO = ['Guarda-Redes','Defesa Central','Lateral Dir.','Lateral Esq.','M\u00e9dio Defensivo','M\u00e9dio-Centro','M\u00e9dio Ofensivo','Extremo','Extremo Dir.','Extremo Esq.','Ponta de Lan\u00e7a']
 const POSICOES = ['Guarda-Redes','Defesa Central','Lateral Dir.','Lateral Esq.','M\u00e9dio Defensivo','M\u00e9dio-Centro','M\u00e9dio Ofensivo','Extremo Dir.','Extremo Esq.','Ponta de Lan\u00e7a']
 const NIVEIS = ['A+','A','A/B','B+','B','B-','B/C']
 
@@ -324,21 +325,68 @@ function applyFilters() {
 
 // \u2500\u2500 RENDER APP \u2500\u2500
 
-function parseValor(str) {
+// "1M" = 1.000.000, "300k" = 300.000, "1,5M", "1.000.000", "300 000", intervalos "1.2M - 1.5M"
+function parseOneValor(str) {
+  let t = String(str || '').toLowerCase().replace(/eur(os)?|net|\/\s*m[e\u00ea]s|[\u20ac$\s]/g, '')
+  const m = t.match(/(\d+(?:[.,]\d+)*)(k|mil|m)?/)
+  if (!m) return null
+  let num = m[1]
+  if (/^\d{1,3}([.,]\d{3})+$/.test(num) && !m[2]) num = num.replace(/[.,]/g, '')
+  else num = num.replace(',', '.')
+  let n = parseFloat(num)
+  if (isNaN(n)) return null
+  if (m[2] === 'k' || m[2] === 'mil') n *= 1000
+  else if (m[2] === 'm') n *= 1000000
+  return Math.round(n)
+}
+
+function splitValorRange(str) {
+  const parts = String(str || '').split(/\s*[-\u2013]\s*/).filter(x => x.trim())
+  if (parts.length === 2) {
+    const suf = (parts[1].toLowerCase().match(/(k|mil|m)\s*(\/.*)?$/) || [])[1]
+    const first = /(k|mil|m)\s*$/i.test(parts[0]) || !suf ? parts[0] : parts[0] + suf
+    return [first, parts[1]]
+  }
+  return [str]
+}
+
+function parseValor(str, mode) {
   if (!str) return null
-  const s = str.toString().replace(/[\u20ac$\s]/g, '').toUpperCase()
-  const num = parseFloat(s)
-  if (isNaN(num)) return null
-  if (s.endsWith('M')) return num * 1000000
-  if (s.endsWith('K')) return num * 1000
-  return num
+  const vals = splitValorRange(str).map(parseOneValor).filter(v => v !== null)
+  if (!vals.length) return null
+  return mode === 'max' ? Math.max(...vals) : Math.min(...vals)
 }
 
 function formatValor(n) {
   if (n === null || n === undefined || isNaN(n)) return null
-  if (n >= 1000000) return '\u20ac' + (n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 1) + 'M'
-  if (n >= 1000) return '\u20ac' + (n / 1000).toFixed(n % 1000 === 0 ? 0 : 1) + 'k'
+  const f = x => String(+x.toFixed(2))
+  if (n >= 1000000) return '\u20ac' + f(n / 1000000) + 'M'
+  if (n >= 1000) return '\u20ac' + f(n / 1000) + 'k'
   return '\u20ac' + n
+}
+
+// Ao introduzir: "1M" passa a "\u20ac1M", "300k" a "\u20ac300k". Texto livre fica como foi escrito.
+function normalizeValorInput(str) {
+  const t = String(str || '').trim()
+  if (!t) return null
+  const single = /^\u20ac?\s*\d[\d.,\s]*\s*(k|mil|m)?\s*(\/\s*m[e\u00ea]s)?$/i
+  const parts = splitValorRange(t)
+  const okParts = parts.every(x => single.test(x.trim()))
+  if (!okParts || parts.some(x => parseOneValor(x) === null)) return t
+  const suf = /\/\s*m[e\u00ea]s\s*$/i.test(t) ? '/m\u00eas' : ''
+  return parts.map(x => formatValor(parseOneValor(x))).join(' - ') + suf
+}
+
+// Budget total = valor da transferencia + salario net (automatico)
+function computeBudget(transf, salario) {
+  const t = parseValor(transf, 'max')
+  const s = parseValor(salario, 'max')
+  if (t === null && s === null) return null
+  return formatValor((t || 0) + (s || 0))
+}
+
+function posCompat(a, b) {
+  return a === b || (a === 'ex' && (b === 'ed' || b === 'ee')) || (b === 'ex' && (a === 'ed' || a === 'ee'))
 }
 
 
@@ -414,6 +462,7 @@ function posKey(v) {
   if (/^(medio (def|defensivo)|md)\b/.test(s)) return 'md'
   if (/^(medio (of|ofensivo)|mo)\b/.test(s)) return 'mo'
   if (/^medio/.test(s)) return 'mc'
+  if (/^extremo$/.test(s)) return 'ex'
   if (/^(extremo (dir|direito)|ed)\b/.test(s)) return 'ed'
   if (/^(extremo (esq|esquerdo)|ee)\b/.test(s)) return 'ee'
   if (/^(ponta|avancado|pl\b)/.test(s)) return 'pl'
@@ -428,7 +477,7 @@ function pedidoYears(p) {
 
 function playerFitsPedido(pl, ped) {
   const k = posKey(ped.posicao)
-  if (!k || posKey(pl.posicao) !== k) return false
+  if (!k || !posCompat(posKey(pl.posicao), k)) return false
   const yr = pedidoYears(ped)
   if (yr) {
     const a = Number(pl.ano)
@@ -592,7 +641,7 @@ async function renderFeedPage() {
         ${icon('search')}
         <input class="search-input" id="feed-search" type="search" placeholder="Pesquisar jogador, clube, pa\u00eds..." />
       </div>
-      <select class="filter-select" id="feed-pos"><option value="">Posi\u00e7\u00e3o</option>${POSICOES.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+      <select class="filter-select" id="feed-pos"><option value="">Posi\u00e7\u00e3o</option>${POSICOES_PEDIDO.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
       <select class="filter-select" id="feed-clube"><option value="">Clube</option></select>
       <button class="btn-clear-filters" id="feed-clear">Limpar</button>
     </div>
@@ -648,7 +697,7 @@ async function renderFeedPage() {
     const clube = document.getElementById('feed-clube').value
     const sort = document.getElementById('feed-sort').value
     const shown = items.filter(i => (filter === 'tudo' || i.kind === filter)
-      && (!pos || posKey(i.p.posicao) === posKey(pos))
+      && (!pos || posCompat(posKey(i.p.posicao), posKey(pos)))
       && (!clube || i.p.clube === clube)
       && (!q || [i.p.nome, i.p.clube, i.p.pais, i.p.posicao, i.p.introduzido_por, i.p.referenciador, i.p.notas].join(' ').toLowerCase().includes(q)))
     if (sort === 'nome') shown.sort((a, b) => sortDir * itemName(a).localeCompare(itemName(b)))
@@ -741,7 +790,7 @@ function renderPedidosPage() {
       </div>
       <select class="filter-select" id="pf-posicao">
         <option value="">Posi\u00e7\u00e3o</option>
-        ${POSICOES.map(p => `<option value="${p}" ${state.pedidoFilterPos===p?'selected':''}>${p}</option>`).join('')}
+        ${POSICOES_PEDIDO.map(p => `<option value="${p}" ${state.pedidoFilterPos===p?'selected':''}>${p}</option>`).join('')}
       </select>
       <select class="filter-select" id="pf-clube"><option value="">Clube</option></select>
       <select class="filter-select pf-pais-desktop" id="pf-pais"><option value="">Pa\u00eds</option></select>
@@ -1485,7 +1534,7 @@ function applyPedidoFilters() {
     const q = state.pedidoSearch.toLowerCase()
     list = list.filter(p => (p.clube||'').toLowerCase().includes(q) || (p.pais||'').toLowerCase().includes(q))
   }
-  if (state.pedidoFilterPos) list = list.filter(p => p.posicao === state.pedidoFilterPos)
+  if (state.pedidoFilterPos) list = list.filter(p => posCompat(posKey(p.posicao), posKey(state.pedidoFilterPos)))
   if (state.pedidoFilterClube) list = list.filter(p => p.clube === state.pedidoFilterClube)
   if (state.pedidoFilterPais) list = list.filter(p => p.pais === state.pedidoFilterPais)
   const col = state.pedidoSortCol || 'clube'
@@ -1544,16 +1593,7 @@ async function openPedidoPanel(pedido) {
           <div class="info-row"><span class="info-label">Valor Transf.</span><span class="info-val">${pedido.valor_transferencia || '\u2014'}</span></div>
           <div class="info-row"><span class="info-label">Sal\u00e1rio</span><span class="info-val">${pedido.salario || '\u2014'}</span></div>
           <div class="info-row"><span class="info-label">Comiss\u00f5es</span><span class="info-val">${pedido.comissoes || '\u2014'}</span></div>
-          <div class="info-row"><span class="info-label">Budget Total</span><span class="info-val">${(() => {
-            const t = parseValor(pedido.valor_transferencia)
-            const s = parseValor(pedido.salario)
-            if (t === null || s === null) return pedido.budget_total || '\u2014'
-            const base = t + s
-            const commStr = (pedido.comissoes || '').toString().replace('%','').trim()
-            const commPct = parseFloat(commStr)
-            const total = (!isNaN(commPct) && commPct > 0) ? base * (1 + commPct / 100) : base
-            return formatValor(total)
-          })()}</span></div>
+          <div class="info-row"><span class="info-label">Budget Total</span><span class="info-val">${computeBudget(pedido.valor_transferencia, pedido.salario) || pedido.budget_total || '\u2014'}</span></div>
         </div>
       </div>
       <div class="panel-section">
@@ -1701,7 +1741,7 @@ function openPedidoForm(pedido) {
         <label class="form-label">Posi\u00e7\u00e3o</label>
         <select class="form-select" id="pf-form-posicao">
           <option value="">\u2014</option>
-          ${POSICOES.map(pos => `<option value="${pos}" ${p.posicao===pos?'selected':''}>${pos}</option>`).join('')}
+          ${POSICOES_PEDIDO.map(pos => `<option value="${pos}" ${p.posicao===pos?'selected':''}>${pos}</option>`).join('')}
         </select>
       </div>
       <div class="form-group">
@@ -1709,7 +1749,7 @@ function openPedidoForm(pedido) {
         <input class="form-input" id="pf-form-valor" value="${p.valor_transferencia || ''}" placeholder="Ex: \u20ac2M" />
       </div>
       <div class="form-group">
-        <label class="form-label">Sal\u00e1rio</label>
+        <label class="form-label">Sal\u00e1rio (Net)</label>
         <input class="form-input" id="pf-form-salario" value="${p.salario || ''}" placeholder="Ex: \u20ac15k/m\u00eas" />
       </div>
       <div class="form-group">
@@ -1718,7 +1758,7 @@ function openPedidoForm(pedido) {
       </div>
       <div class="form-group">
         <label class="form-label">Budget Total</label>
-        <input class="form-input" id="pf-form-budget" value="${p.budget_total || ''}" placeholder="Ex: \u20ac5M" />
+        <input class="form-input" id="pf-form-budget" value="${computeBudget(p.valor_transferencia, p.salario) || p.budget_total || ''}" placeholder="Autom\u00e1tico: transfer\u00eancia + sal\u00e1rio" readonly style="background:var(--bg);" />
       </div>
       <div class="form-group">
         <label class="form-label">Introduzido por</label>
@@ -1790,6 +1830,14 @@ function openPedidoForm(pedido) {
     }
     if (changed.length) showToast(clube + ': ' + changed.join(' e ') + ' preenchido automaticamente', 'success')
   }
+  const valorEl = document.getElementById('pf-form-valor')
+  const salarioEl = document.getElementById('pf-form-salario')
+  const budgetEl = document.getElementById('pf-form-budget')
+  const updBudget = () => { budgetEl.value = computeBudget(valorEl.value, salarioEl.value) || '' }
+  ;[valorEl, salarioEl].forEach(el => {
+    el.addEventListener('input', updBudget)
+    el.addEventListener('blur', () => { const v = normalizeValorInput(el.value); if (v) el.value = v; updBudget() })
+  })
   const clubeInput = document.getElementById('pf-form-clube')
   let clubeTimer
   clubeInput.addEventListener('blur', autoClube)
@@ -1849,10 +1897,10 @@ function openPedidoForm(pedido) {
       clube:               document.getElementById('pf-form-clube').value.trim()     || null,
       pais:                document.getElementById('pf-form-pais').value.trim()      || null,
       posicao:             document.getElementById('pf-form-posicao').value          || null,
-      valor_transferencia: document.getElementById('pf-form-valor').value.trim()    || null,
-      salario:             document.getElementById('pf-form-salario').value.trim()   || null,
+      valor_transferencia: normalizeValorInput(document.getElementById('pf-form-valor').value),
+      salario:             normalizeValorInput(document.getElementById('pf-form-salario').value),
       comissoes:           document.getElementById('pf-form-comissoes').value.trim() || null,
-      budget_total:        document.getElementById('pf-form-budget').value.trim()    || null,
+      budget_total:        computeBudget(document.getElementById('pf-form-valor').value, document.getElementById('pf-form-salario').value),
       introduzido_por:     document.getElementById('pf-form-intro').value.trim()     || null,
       data_limite:         document.getElementById('pf-form-data').value             || null,
       logo_url:            logoUrl,
