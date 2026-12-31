@@ -508,3 +508,12 @@ select option { background: var(--surface); color: var(--text); font-family: 'DM
 .feed-card .feed-foot { margin-top: auto; min-height: 40px; box-sizing: border-box; }
 .feed-card .feed-foot .feed-actions { margin-left: auto; }
 @media (max-width: 600px) { .feed-search-bar { padding: 10px 14px 6px; } .feed-card { min-height: 250px; } }
+
+/* Feed: barra de pesquisa igual as outras paginas; bolhas iguais */
+.feed-page { min-height: 0; }
+.feed-page .feed-wrap { padding-top: 12px; }
+.feed-chips { margin-top: 0; margin-bottom: 4px; }
+.feed-pill { width: 210px; justify-content: flex-start; }
+.feed-pill .feed-badge { margin-left: auto; }
+@media (max-width: 600px) { .feed-pill { width: auto; } .feed-pill .feed-badge { margin-left: 0; } }
+@media (max-width: 480px) { .feed-topbar .btn-add span { display: inline; } .feed-topbar .btn-add { padding: 8px 10px; } }
