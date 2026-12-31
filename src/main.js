@@ -610,8 +610,7 @@ function feedCardHtml(it, isAdmin) {
     const ini = feedEsc((p.clube || '?').substring(0, 2).toUpperCase())
     const logo = p.logo_url ? `<img class="feed-logo" src="${feedEsc(p.logo_url)}" alt="" />` : `<div class="feed-logo feed-ini">${ini}</div>`
     const ms = pedidoMatches(p)
-    const matchHtml = `<div class="feed-match">
-        ${ms.length ? `<div class="feed-match-line"><span class="feed-match-n">${ms.length} ${ms.length === 1 ? 'jogador da base encaixa' : 'jogadores da base encaixam'}</span>${ms.slice(0, 3).map(m => `<span class="feed-chip-pl" data-pl="${feedEsc(m.id)}|${feedEsc(m._sourceTable)}">${feedEsc(m.nome)}</span>`).join('')}${ms.length > 3 ? `<span class="feed-more">+${ms.length - 3}</span>` : ''}</div>` : '<div class="feed-match-line"><span class="feed-match-n">Nenhum jogador da base encaixa</span></div>'}</div>`
+    const matchHtml = `<div class="feed-match"><div class="feed-match-line">${ms.length ? `<button type="button" class="feed-match-open" data-sug="${feedEsc(p.id)}"><span class="feed-match-n">${ms.length} da Base de Dados ${ms.length === 1 ? 'pode encaixar' : 'podem encaixar'} no pedido</span>${icon('chevron')}</button>` : '<span class="feed-match-n">Nenhum jogador da Base de Dados encaixa neste pedido</span>'}</div></div>`
     return `<article class="${cls}" data-key="${feedEsc(it.key)}">${dot}
       <div class="feed-head">${logo}
         <div class="feed-title"><div class="feed-name">${feedEsc(p.clube || '\u2014')}</div><div class="feed-sub">${feedEsc(p.pais || '')}</div></div>
@@ -621,7 +620,7 @@ function feedCardHtml(it, isAdmin) {
         ${p.salario ? `<span class="feed-meta">Sal\u00e1rio ${feedEsc(p.salario)}</span>` : ''}</div>
       ${matchHtml}
       <div class="feed-foot"><span class="feed-meta">${p.introduzido_por ? 'Introduzido por <strong>' + feedEsc(p.introduzido_por) + '</strong>' : ''}</span>
-        <span class="feed-open">Abrir pedido ${icon('chevron')}</span></div>
+</div>
     </article>`
   }
   const av = p.foto ? `<img class="feed-logo feed-round" src="${feedEsc(p.foto)}" alt="" />` : `<div class="feed-logo feed-round feed-ini feed-ini-g">${feedEsc(initials(p.nome || '?'))}</div>`
@@ -634,7 +633,7 @@ function feedCardHtml(it, isAdmin) {
       <div class="feed-row">${p.posicao ? `<span class="feed-pos">${feedEsc(p.posicao)}</span>` : ''}${p.nivel ? `<span class="feed-meta">N\u00edvel ${feedEsc(p.nivel)}</span>` : ''}</div>
       ${matchHtml}
       <div class="feed-foot"><span class="feed-meta">${p.referenciador ? 'Referenciado por <strong>' + feedEsc(p.referenciador) + '</strong>' : ''}</span>
-        <span class="feed-actions">${isAdmin ? `<button class="feed-btn feed-btn-primary" data-propose="${feedEsc(it.key)}">Propor a um clube</button>` : ''}<span class="feed-open">Ver ficha ${icon('chevron')}</span></span></div>
+        <span class="feed-actions">${isAdmin ? `<button class="feed-btn feed-btn-primary" data-propose="${feedEsc(it.key)}">Propor a um clube</button>` : ''}</span></div>
     </article>`
 }
 
@@ -702,6 +701,52 @@ function openProposeModal(player) {
   document.getElementById('feed-modal-q').focus()
 }
 
+// Sugerir jogadores da Base de Dados a um pedido (lista dos que encaixam)
+function openSuggestModal(ped) {
+  closeFeedModal()
+  const jaProposto = pl => (Array.isArray(ped.jogadores_sugeridos) ? ped.jogadores_sugeridos : []).some(j => String(j.id) === String(pl.id))
+  const wrap = document.createElement('div')
+  wrap.id = 'feed-modal'
+  wrap.className = 'feed-modal-back'
+  wrap.innerHTML = `<div class="feed-modal" role="dialog" aria-modal="true">
+    <div class="feed-modal-head"><div><div class="feed-modal-title">Sugerir jogador a ${feedEsc(ped.clube || 'este clube')}</div><div class="feed-sub">${feedEsc([ped.posicao, ped.pais].filter(Boolean).join(' \u00b7 '))}</div></div>
+      <button class="btn-icon" id="feed-modal-x" title="Fechar">${icon('close')}</button></div>
+    <input class="form-input" id="feed-modal-q" type="search" placeholder="Pesquisar jogador, clube..." autocomplete="off" />
+    <div class="feed-modal-list" id="feed-modal-list"></div></div>`
+  document.body.appendChild(wrap)
+  const draw = () => {
+    const q = (document.getElementById('feed-modal-q').value || '').toLowerCase().trim()
+    const all = pedidoMatches(ped).sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || '')))
+    const rows = all.filter(p => !q || [p.nome, p.clube, p.ano, p.posicao].join(' ').toLowerCase().includes(q)).slice(0, 300)
+    document.getElementById('feed-modal-list').innerHTML = rows.length ? rows.map(p => {
+      const done = jaProposto(p)
+      const av = p.foto ? `<img class="feed-logo feed-sm feed-round" src="${feedEsc(p.foto)}" alt="" />` : `<div class="feed-logo feed-sm feed-round feed-ini feed-ini-g">${feedEsc(initials(p.nome || '?'))}</div>`
+      return `<button class="feed-modal-row" data-pl="${feedEsc(p.id)}|${feedEsc(p._sourceTable)}" ${done ? 'disabled' : ''}>${av}
+        <span class="feed-modal-txt"><span class="feed-name">${feedEsc(p.nome || '\u2014')}</span><span class="feed-sub">${feedEsc([p.ano, p.clube, p.posicao].filter(Boolean).join(' \u00b7 '))}</span></span>
+        ${done ? '<span class="feed-tag feed-tag-done">J\u00e1 sugerido</span>' : ''}</button>`
+    }).join('') : `<div class="feed-empty">${(state.dbCache['geral'] || []).length ? 'Nenhum jogador encontrado.' : 'A carregar\u2026'}</div>`
+    document.querySelectorAll('#feed-modal-list [data-pl]').forEach(b => b.addEventListener('click', async () => {
+      const [id, tb] = b.dataset.pl.split('|')
+      const pl = (state.dbCache['geral'] || []).find(x => String(x.id) === id && x._sourceTable === tb)
+      if (!pl || jaProposto(pl)) return
+      const sug = Array.isArray(ped.jogadores_sugeridos) ? [...ped.jogadores_sugeridos] : []
+      sug.push({ id: pl.id, nome: pl.nome, sugerido_por: state.userName || state.user?.email || 'desconhecido', sugerido_em: new Date().toISOString() })
+      const { error } = await supabase.from('club_requests').update({ jogadores_sugeridos: sug }).eq('id', ped.id)
+      if (error) { showToast('Erro ao sugerir o jogador.', 'error'); return }
+      ped.jogadores_sugeridos = sug
+      showToast((pl.nome || 'Jogador') + ' sugerido a ' + (ped.clube || 'clube') + '!', 'success')
+      draw()
+      if (state.onFeedRedraw) state.onFeedRedraw()
+    }))
+  }
+  document.getElementById('feed-modal-q').addEventListener('input', draw)
+  document.getElementById('feed-modal-x').addEventListener('click', closeFeedModal)
+  wrap.addEventListener('click', e => { if (e.target === wrap) closeFeedModal() })
+  document.addEventListener('keydown', feedModalKey)
+  draw()
+  document.getElementById('feed-modal-q').focus()
+}
+
 async function renderFeedPage() {
   state.feedMode = true
   state.onFeedRefresh = null
@@ -741,10 +786,11 @@ async function renderFeedPage() {
       <button class="feed-pill" id="feed-go-db"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span>Base de Dados</span><span class="feed-badge" id="feed-badge-db" hidden></span></button>
       <button class="feed-pill" id="feed-go-ped"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Pedidos</span><span class="feed-badge" id="feed-badge-ped" hidden></span></button>
     </div>
+    <div class="toast" id="toast"></div>
     <div class="overlay" id="overlay"></div>
     <div class="side-panel" id="side-panel"><div id="panel-content"></div></div>
     <div class="form-panel" id="form-panel"><div id="form-content"></div></div>`
-  document.getElementById('overlay').addEventListener('click', closeAll)
+  document.getElementById('overlay').addEventListener('click', overlayClick)
   new MutationObserver(() => {
     const sp = document.getElementById('side-panel')
     if (sp && !sp.classList.contains('open') && /^#(pedido|jogador)=/.test(location.hash)) history.replaceState(null, '', '/feed')
@@ -838,6 +884,13 @@ async function renderFeedPage() {
       e.stopPropagation()
       const it = items.find(i => i.key === propose.dataset.propose)
       if (it) openProposeModal(it.p)
+      return
+    }
+    const sugBtn = e.target.closest('[data-sug]')
+    if (sugBtn) {
+      e.stopPropagation()
+      const ped = (state.pedidos || []).find(x => String(x.id) === sugBtn.dataset.sug)
+      if (ped) openSuggestModal(ped)
       return
     }
     const chipPl = e.target.closest('[data-pl]')
@@ -967,7 +1020,7 @@ function bindPedidosPageEvents() {
     history.pushState({}, '', '/feed')
     renderFeedPage()
   })
-  document.getElementById('overlay').addEventListener('click', closeAll)
+  document.getElementById('overlay').addEventListener('click', overlayClick)
 
   const btnAdd = document.getElementById('btn-add-pedido')
   if (btnAdd) btnAdd.addEventListener('click', () => openPedidoForm(null))
@@ -1201,7 +1254,7 @@ function bindAppEvents() {
     resetState()
     await supabase.auth.signOut()
   })
-  document.getElementById('overlay').addEventListener('click', closeAll)
+  document.getElementById('overlay').addEventListener('click', overlayClick)
   bindRowEvents()
 }
 
@@ -1321,7 +1374,15 @@ function closePanel() {
   document.getElementById('overlay').classList.remove('show')
   setTimeout(() => { document.getElementById('panel-content').innerHTML = '' }, 300)
 }
+function overlayClick() {
+  const fp = document.getElementById('form-panel')
+  // o formulario do pedido nao fecha ao clicar fora (evita perder o que se escreveu)
+  if (fp && fp.classList.contains('open') && document.getElementById('pf-form-save')) return
+  closeAll()
+}
+
 function closeAll() {
+  document.getElementById('overlay').classList.remove('show')
   document.getElementById('overlay').classList.remove('open')
   document.getElementById('side-panel').classList.remove('open')
   document.getElementById('form-panel').classList.remove('open')
